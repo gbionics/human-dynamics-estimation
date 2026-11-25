@@ -5,7 +5,7 @@
 #include "IKWorkerPool.h"
 
 #include <hde/HumanStateObserverList.h>
-#include <hde/human_state_utils/HumanStateUtils.h>
+#include <hde/yarp_utils/HumanStateYarpUtils.h>
 #include <hde/algorithms/DynamicalInverseKinematics.hpp>
 #include <hde/algorithms/InverseVelocityKinematics.hpp>
 #include <hde/utils/iDynTreeUtils.hpp>
@@ -453,9 +453,9 @@ bool HumanStateProvider::open(yarp::os::Searchable& config)
         yInfo() << LogPrefix << "Using default period:" << DefaultPeriod << "s";
     }
 
-    hde::utils::human_state::ObserverDispatchConfig dispatchConfig;
+    hde::yarp_utils::ObserverDispatchConfig dispatchConfig;
     dispatchConfig.dispatch = hde::HumanStateObserverList::Dispatch::Async;
-    if (!hde::utils::human_state::parseObserverDispatchConfig(config, dispatchConfig, LogPrefix)
+    if (!hde::yarp_utils::parseObserverDispatchConfig(config, dispatchConfig, LogPrefix)
         || !pImpl->humanStateObservers.configure(dispatchConfig.dispatch,
                                                  dispatchConfig.queueSize)) {
         yError() << LogPrefix << "Failed to configure the observer dispatch";

@@ -1,15 +1,13 @@
 // SPDX-FileCopyrightText: Fondazione Istituto Italiano di Tecnologia (IIT)
 // SPDX-License-Identifier: BSD-3-Clause
 
-#ifndef HDE_HUMAN_STATE_UTILS_HUMANSTATEUTILS_H
-#define HDE_HUMAN_STATE_UTILS_HUMANSTATEUTILS_H
+#ifndef HDE_YARP_UTILS_HUMANSTATEYARPUTILS_H
+#define HDE_YARP_UTILS_HUMANSTATEYARPUTILS_H
 
 #include <hde/HumanState.h>
 #include <hde/HumanStateObserverList.h>
 #include <hde/interfaces/IHumanState.h>
-#include <hde/interfaces/IHumanStateObservable.h>
 
-#include <yarp/dev/PolyDriver.h>
 #include <yarp/os/Searchable.h>
 #include <yarp/os/Stamp.h>
 
@@ -20,7 +18,7 @@ namespace trintrin::msgs {
     class HumanState;
 } // namespace trintrin::msgs
 
-namespace hde::utils::human_state {
+namespace hde::yarp_utils {
 
     /**
      * @brief Dispatch settings of a hde::HumanStateObserverList.
@@ -74,24 +72,11 @@ namespace hde::utils::human_state {
      * @brief Build a snapshot by reading an IHumanState interface.
      * @param iHumanState The interface to read.
      * @param timestamp The timestamp assigned to the snapshot.
-     * @param includeNames Whether to read the joint and base names.
      * @return The snapshot.
      */
     hde::HumanState readHumanState(const hde::interfaces::IHumanState& iHumanState,
-                                   double timestamp,
-                                   bool includeNames);
+                                   double timestamp);
 
-    /**
-     * @brief View the human state interfaces implemented by a device.
-     * @param poly The device.
-     * @param observable Set to the IHumanStateObservable interface, or nullptr if not available.
-     * @param iHumanState Set to the IHumanState interface, or nullptr if not available.
-     * @return True if at least one of the interfaces is available.
-     */
-    bool viewHumanStateSource(yarp::dev::PolyDriver* poly,
-                              hde::interfaces::IHumanStateObservable*& observable,
-                              hde::interfaces::IHumanState*& iHumanState);
+} // namespace hde::yarp_utils
 
-} // namespace hde::utils::human_state
-
-#endif // HDE_HUMAN_STATE_UTILS_HUMANSTATEUTILS_H
+#endif // HDE_YARP_UTILS_HUMANSTATEYARPUTILS_H

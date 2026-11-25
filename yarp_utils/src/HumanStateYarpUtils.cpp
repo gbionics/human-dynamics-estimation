@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Fondazione Istituto Italiano di Tecnologia (IIT)
 // SPDX-License-Identifier: BSD-3-Clause
 
-#include <hde/human_state_utils/HumanStateUtils.h>
+#include <hde/yarp_utils/HumanStateYarpUtils.h>
 
 #include <trintrin/msgs/HumanState.h>
 
@@ -35,7 +35,7 @@ namespace {
     }
 } // namespace
 
-namespace hde::utils::human_state {
+namespace hde::yarp_utils {
 
     bool parseObserverDispatchConfig(const yarp::os::Searchable& config,
                                      ObserverDispatchConfig& dispatchConfig,
@@ -152,15 +152,12 @@ namespace hde::utils::human_state {
     }
 
     hde::HumanState readHumanState(const hde::interfaces::IHumanState& iHumanState,
-                                   double timestamp,
-                                   bool includeNames)
+                                   double timestamp)
     {
         hde::HumanState state;
         state.timestamp = timestamp;
-        if (includeNames) {
-            state.jointNames = iHumanState.getJointNames();
-            state.baseName = iHumanState.getBaseName();
-        }
+        state.jointNames = iHumanState.getJointNames();
+        state.baseName = iHumanState.getBaseName();
         state.jointPositions = iHumanState.getJointPositions();
         state.basePosition = iHumanState.getBasePosition();
         state.baseOrientation = iHumanState.getBaseOrientation();
@@ -171,22 +168,4 @@ namespace hde::utils::human_state {
         return state;
     }
 
-    bool viewHumanStateSource(yarp::dev::PolyDriver* poly,
-                              hde::interfaces::IHumanStateObservable*& observable,
-                              hde::interfaces::IHumanState*& iHumanState)
-    {
-        observable = nullptr;
-        iHumanState = nullptr;
-        if (!poly) {
-            return false;
-        }
-        if (!poly->view(observable)) {
-            observable = nullptr;
-        }
-        if (!poly->view(iHumanState)) {
-            iHumanState = nullptr;
-        }
-        return observable || iHumanState;
-    }
-
-} // namespace hde::utils::human_state
+} // namespace hde::yarp_utils

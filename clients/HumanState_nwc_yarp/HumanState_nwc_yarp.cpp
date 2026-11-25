@@ -4,7 +4,7 @@
 #include "HumanState_nwc_yarp.h"
 
 #include <hde/HumanStateObserverList.h>
-#include <hde/human_state_utils/HumanStateUtils.h>
+#include <hde/yarp_utils/HumanStateYarpUtils.h>
 #include <trintrin/msgs/HumanState.h>
 
 #include <yarp/os/Network.h>
@@ -83,8 +83,8 @@ bool HumanState_nwc_yarp::open(yarp::os::Searchable& config)
     const bool strictInput = config.check("strictInput", yarp::os::Value(false)).asBool();
     yInfo() << LogPrefix << "strictInput:" << strictInput;
 
-    hde::utils::human_state::ObserverDispatchConfig dispatchConfig;
-    if (!hde::utils::human_state::parseObserverDispatchConfig(config, dispatchConfig, LogPrefix)
+    hde::yarp_utils::ObserverDispatchConfig dispatchConfig;
+    if (!hde::yarp_utils::parseObserverDispatchConfig(config, dispatchConfig, LogPrefix)
         || !pImpl->humanStateObservers.configure(dispatchConfig.dispatch,
                                                  dispatchConfig.queueSize)) {
         yError() << LogPrefix << "Failed to configure the observer dispatch";
@@ -176,7 +176,7 @@ void HumanState_nwc_yarp::onRead(trintrin::msgs::HumanState& humanStateData)
 
     yarp::os::Stamp stamp;
     pImpl->inputPort.getEnvelope(stamp);
-    if (!hde::utils::human_state::fromMessage(humanStateData, stamp, state)) {
+    if (!hde::yarp_utils::fromMessage(humanStateData, stamp, state)) {
         // Older servers do not send the envelope
         state.timestamp = yarp::os::Time::now();
         state.sequenceNumber = ++pImpl->localSequenceNumber;

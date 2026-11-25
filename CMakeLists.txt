@@ -118,6 +118,7 @@ if(HUMANSTATEPROVIDER_ENABLE_YARP)
     add_subdirectory(conf)
     add_subdirectory(app)
     add_subdirectory(msgs)
+    add_subdirectory(yarp_utils)
     add_subdirectory(devices)
     add_subdirectory(wrappers)
     add_subdirectory(modules)
@@ -129,8 +130,8 @@ if(HUMANSTATEPROVIDER_ENABLE_YARP)
         add_subdirectory(XSensMVN)
     endif()
 
-    # Only HumanDynamicsEstimationLibrary components and the IHumanState interface are installed
-    # into the ${PROJECT_NAME} export set, so the package config is generated only with YARP.
+    # Only HumanDynamicsEstimationLibrary components, yarp_utils and the IHumanState interface are
+    # installed into the ${PROJECT_NAME} export set, so the package config is generated only with YARP.
     install_basic_package_files(${PROJECT_NAME}
       VERSION ${${PROJECT_NAME}_VERSION}
       COMPATIBILITY AnyNewerVersion

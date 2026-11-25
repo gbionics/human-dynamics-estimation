@@ -2,10 +2,8 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
 #include "HumanState_nws_yarp.h"
-#include <hde/ScopedHumanStateObserverRegistration.h>
-#include <hde/human_state_utils/HumanStateUtils.h>
 #include <hde/interfaces/IHumanState.h>
-#include <hde/interfaces/IHumanStateObservable.h>
+#include <hde/yarp_utils/HumanStateYarpUtils.h>
 #include <trintrin/msgs/HumanState.h>
 
 #include <yarp/os/BufferedPort.h>
@@ -19,41 +17,14 @@ constexpr double DefaultPeriod = 0.01;
 
 using namespace hde::servers;
 
-enum class PublishMode
-{
-    Auto,
-    Event,
-    Polling
-};
-
 class HumanState_nws_yarp::impl
 {
 public:
     hde::interfaces::IHumanState* iHumanState = nullptr;
-    hde::ScopedHumanStateObserverRegistration registration;
     yarp::os::BufferedPort<trintrin::msgs::HumanState> outputPort;
 
-    bool periodConfigured = false;
-    bool strictWrite = true;
-    PublishMode publishMode = PublishMode::Auto;
-
-    // Sequence number used when polling IHumanState
-    std::size_t pollingSequenceNumber = 0;
-
-    /**
-     * @brief Publish a snapshot on the output port, with its timestamp in the envelope.
-     * @param state The snapshot to publish.
-     */
-    void publish(const hde::HumanState& state);
+    std::size_t sequenceNumber = 0;
 };
-
-void HumanState_nws_yarp::impl::publish(const hde::HumanState& state)
-{
-    yarp::os::Stamp stamp;
-    hde::utils::human_state::toMessage(state, outputPort.prepare(), stamp);
-    outputPort.setEnvelope(stamp);
-    outputPort.write(strictWrite);
-}
 
 HumanState_nws_yarp::HumanState_nws_yarp()
     : PeriodicThread(DefaultPeriod)
@@ -77,37 +48,12 @@ bool HumanState_nws_yarp::open(yarp::os::Searchable& config)
         return false;
     }
 
-    if (config.check("strictWrite") && !config.find("strictWrite").isBool()) {
-        yError() << LogPrefix << "strictWrite option is not a boolean";
-        return false;
-    }
-
-    const std::string publishMode =
-        config.check("publishMode", yarp::os::Value(std::string("auto"))).asString();
-    if (publishMode == "auto") {
-        pImpl->publishMode = PublishMode::Auto;
-    }
-    else if (publishMode == "event") {
-        pImpl->publishMode = PublishMode::Event;
-    }
-    else if (publishMode == "polling") {
-        pImpl->publishMode = PublishMode::Polling;
-    }
-    else {
-        yError() << LogPrefix << "publishMode must be one of \"auto\", \"event\" or \"polling\"";
-        return false;
-    }
-
     // ===============================
     // PARSE THE CONFIGURATION OPTIONS
     // ===============================
 
     double period = config.check("period", yarp::os::Value(DefaultPeriod)).asFloat64();
-    pImpl->periodConfigured = config.check("period");
-    pImpl->strictWrite = config.check("strictWrite", yarp::os::Value(true)).asBool();
     std::string outputPortName = config.find("outputPort").asString();
-
-    yInfo() << LogPrefix << "publishMode:" << publishMode << "- strictWrite:" << pImpl->strictWrite;
 
     // =============
     // OPEN THE PORT
@@ -127,25 +73,23 @@ bool HumanState_nws_yarp::open(yarp::os::Searchable& config)
     return true;
 }
 
+#include <iostream>
+
 bool HumanState_nws_yarp::close()
 {
-    if (pImpl->registration.isRegistered()) {
-        detach();
-    }
     return true;
 }
 
 void HumanState_nws_yarp::run()
 {
-    hde::HumanState state = hde::utils::human_state::readHumanState(
-        *pImpl->iHumanState, yarp::os::Time::now(), /*includeNames=*/true);
-    state.sequenceNumber = ++pImpl->pollingSequenceNumber;
-    pImpl->publish(state);
-}
+    hde::HumanState state =
+        hde::yarp_utils::readHumanState(*pImpl->iHumanState, yarp::os::Time::now());
+    state.sequenceNumber = ++pImpl->sequenceNumber;
 
-void HumanState_nws_yarp::onHumanState(const hde::HumanState& state)
-{
-    pImpl->publish(state);
+    yarp::os::Stamp stamp;
+    hde::yarp_utils::toMessage(state, pImpl->outputPort.prepare(), stamp);
+    pImpl->outputPort.setEnvelope(stamp);
+    pImpl->outputPort.write(/*forceStrict=*/true);
 }
 
 bool HumanState_nws_yarp::attach(yarp::dev::PolyDriver* poly)
@@ -155,42 +99,10 @@ bool HumanState_nws_yarp::attach(yarp::dev::PolyDriver* poly)
         return false;
     }
 
-    if (pImpl->iHumanState || pImpl->registration.isRegistered()) {
-        yError() << LogPrefix << "A PolyDriver is already attached";
+    if (pImpl->iHumanState || !poly->view(pImpl->iHumanState) || !pImpl->iHumanState) {
+        yError() << LogPrefix << "Failed to view the IHumanState interface from the PolyDriver";
         return false;
     }
-
-    hde::interfaces::IHumanStateObservable* observable = nullptr;
-    hde::interfaces::IHumanState* iHumanState = nullptr;
-    hde::utils::human_state::viewHumanStateSource(poly, observable, iHumanState);
-
-    const bool useEvents = pImpl->publishMode == PublishMode::Event
-                           || (pImpl->publishMode == PublishMode::Auto && observable);
-
-    if (useEvents) {
-        if (!observable) {
-            yError() << LogPrefix << "The PolyDriver does not implement IHumanStateObservable";
-            return false;
-        }
-        if (!pImpl->registration.reset(*observable, *this)) {
-            yError() << LogPrefix << "Failed to register to the IHumanStateObservable interface";
-            return false;
-        }
-        yInfo() << LogPrefix << "Publishing the human state as soon as it is produced";
-        if (pImpl->periodConfigured) {
-            yWarning() << LogPrefix
-                       << "The period option is ignored, the publishing rate is the producer rate";
-        }
-        return true;
-    }
-
-    if (!iHumanState) {
-        yError() << LogPrefix << "The PolyDriver does not implement IHumanState";
-        return false;
-    }
-    pImpl->iHumanState = iHumanState;
-
-    yInfo() << LogPrefix << "Polling the IHumanState interface";
 
     // ===================
     // CHECK THE INTERFACE
@@ -229,8 +141,6 @@ void HumanState_nws_yarp::threadRelease() {}
 
 bool HumanState_nws_yarp::detach()
 {
-    pImpl->registration.reset();
-
     while (isRunning()) {
         stop();
     }
