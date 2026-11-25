@@ -25,6 +25,7 @@ target_link_libraries(HumanLogger PUBLIC
     YARP::YARP_init
     robometry::robometry
     IHumanState
+    HumanDynamicsEstimation::human_state_utils
     IHumanDynamics
     IHumanWrench
     )

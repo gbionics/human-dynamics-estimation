@@ -3,10 +3,14 @@
 
 #include "HumanState_nwc_yarp.h"
 
+#include <hde/HumanStateObserverList.h>
+#include <hde/human_state_utils/HumanStateUtils.h>
 #include <trintrin/msgs/HumanState.h>
 
 #include <yarp/os/Network.h>
 #include <yarp/os/LogStream.h>
+#include <yarp/os/Stamp.h>
+#include <yarp/os/Time.h>
 
 #include <ConnectionMonitor.h>
 
@@ -34,19 +38,12 @@ public:
     std::string humanStateDataPortName;
     hde::ConnectionMonitor connectionMonitor;
 
-    // Buffer HumanState variables
-    std::vector<std::string> jointNames;
-    std::string baseName;
-    std::vector<double>  jointPositions;
-    std::vector<double>  jointVelocities;
+    // Latest received bundle, guarded by mtx
+    hde::HumanState humanState;
+    // Sequence number used when the received message has no envelope
+    std::size_t localSequenceNumber = 0;
 
-    std::array<double, 3> basePosition;
-    std::array<double, 4> baseOrientation;
-
-    std::array<double, 6> baseVelocity;
-
-    std::array<double, 3> CoMPosition;
-    std::array<double, 3> CoMVelocity;
+    hde::HumanStateObserverList humanStateObservers;
 };
 
 // ====================
@@ -79,6 +76,21 @@ bool HumanState_nwc_yarp::open(yarp::os::Searchable& config)
     pImpl->humanStateDataPortName = config.find("humanStateDataPort").asString();
     pImpl->autoReconnect = config.check("autoReconnect", yarp::os::Value(false)).asBool();
 
+    if (config.check("strictInput") && !config.find("strictInput").isBool()) {
+        yError() << LogPrefix << "strictInput option is not a boolean";
+        return false;
+    }
+    const bool strictInput = config.check("strictInput", yarp::os::Value(false)).asBool();
+    yInfo() << LogPrefix << "strictInput:" << strictInput;
+
+    hde::utils::human_state::ObserverDispatchConfig dispatchConfig;
+    if (!hde::utils::human_state::parseObserverDispatchConfig(config, dispatchConfig, LogPrefix)
+        || !pImpl->humanStateObservers.configure(dispatchConfig.dispatch,
+                                                 dispatchConfig.queueSize)) {
+        yError() << LogPrefix << "Failed to configure the observer dispatch";
+        return false;
+    }
+
     // Initialize the network
     // TODO: is this required in every DeviceDriver?
     pImpl->network = yarp::os::Network();
@@ -92,6 +104,7 @@ bool HumanState_nwc_yarp::open(yarp::os::Searchable& config)
     // ==========================
     yDebug() << LogPrefix << "Configuring input data ports";
 
+    pImpl->inputPort.setStrict(strictInput);
     pImpl->inputPort.useCallback(*this);
     if (!pImpl->inputPort.open("...")) {
         yError() << LogPrefix << "Failed to open port" << pImpl->humanStateDataPortName;
@@ -127,7 +140,13 @@ void HumanState_nwc_yarp::threadRelease()
 
 bool HumanState_nwc_yarp::close()
 {
-    pImpl->terminationCall = true;
+    {
+        std::lock_guard<std::mutex> lock(pImpl->mtx);
+        pImpl->terminationCall = true;
+    }
+    pImpl->inputPort.interrupt();
+    pImpl->inputPort.close();
+    pImpl->humanStateObservers.clear();
 
     while(isRunning()) {
         stop();
@@ -153,81 +172,94 @@ void HumanState_nwc_yarp::run()
 
 void HumanState_nwc_yarp::onRead(trintrin::msgs::HumanState& humanStateData)
 {
-    std::lock_guard<std::mutex> lock(pImpl->mtx);
-    if(!pImpl->terminationCall) {
-        pImpl->jointNames = humanStateData.jointNames;
-        pImpl->baseName = humanStateData.baseName;
+    hde::HumanState state;
 
-        pImpl->jointPositions = humanStateData.positions;
-        pImpl->jointVelocities = humanStateData.velocities;
-
-        pImpl->basePosition = {humanStateData.baseOriginWRTGlobal.x, humanStateData.baseOriginWRTGlobal.y, humanStateData.baseOriginWRTGlobal.z};
-        pImpl->baseOrientation = {humanStateData.baseOrientationWRTGlobal.w, humanStateData.baseOrientationWRTGlobal.imaginary.x, humanStateData.baseOrientationWRTGlobal.imaginary.y, humanStateData.baseOrientationWRTGlobal.imaginary.z};
-
-        pImpl->baseVelocity = {humanStateData.baseVelocityWRTGlobal[0], humanStateData.baseVelocityWRTGlobal[1], humanStateData.baseVelocityWRTGlobal[2],
-                               humanStateData.baseVelocityWRTGlobal[3], humanStateData.baseVelocityWRTGlobal[4], humanStateData.baseVelocityWRTGlobal[5]};
-
-        pImpl->CoMPosition = {humanStateData.CoMPositionWRTGlobal.x, humanStateData.CoMPositionWRTGlobal.y, humanStateData.CoMPositionWRTGlobal.z};
-        pImpl->CoMVelocity = {humanStateData.CoMVelocityWRTGlobal.x, humanStateData.CoMVelocityWRTGlobal.y, humanStateData.CoMVelocityWRTGlobal.z};
+    yarp::os::Stamp stamp;
+    pImpl->inputPort.getEnvelope(stamp);
+    if (!hde::utils::human_state::fromMessage(humanStateData, stamp, state)) {
+        // Older servers do not send the envelope
+        state.timestamp = yarp::os::Time::now();
+        state.sequenceNumber = ++pImpl->localSequenceNumber;
     }
+
+    {
+        std::lock_guard<std::mutex> lock(pImpl->mtx);
+        if (pImpl->terminationCall) {
+            return;
+        }
+        pImpl->humanState = state;
+    }
+
+    pImpl->humanStateObservers.notify(state);
 }
 
 std::vector<std::string> HumanState_nwc_yarp::getJointNames() const
 {
     std::lock_guard<std::mutex> lock(pImpl->mtx);
-
-    return pImpl->jointNames;
+    return pImpl->humanState.jointNames;
 }
 
 std::string HumanState_nwc_yarp::getBaseName() const
 {
     std::lock_guard<std::mutex> lock(pImpl->mtx);
-    return pImpl->baseName;
+    return pImpl->humanState.baseName;
 }
 size_t HumanState_nwc_yarp::getNumberOfJoints() const
 {
     std::lock_guard<std::mutex> lock(pImpl->mtx);
-    return pImpl->jointPositions.size();
+    return pImpl->humanState.jointPositions.size();
 }
 
 std::vector<double> HumanState_nwc_yarp::getJointPositions() const
 {
     std::lock_guard<std::mutex> lock(pImpl->mtx);
-    return pImpl->jointPositions;
+    return pImpl->humanState.jointPositions;
 }
 
 std::vector<double> HumanState_nwc_yarp::getJointVelocities() const
 {
     std::lock_guard<std::mutex> lock(pImpl->mtx);
-    return pImpl->jointVelocities;
+    return pImpl->humanState.jointVelocities.value_or(std::vector<double>{});
 }
 
 std::array<double, 3> HumanState_nwc_yarp::getBasePosition() const
 {
     std::lock_guard<std::mutex> lock(pImpl->mtx);
-    return pImpl->basePosition;
+    return pImpl->humanState.basePosition;
 }
 
 std::array<double, 4> HumanState_nwc_yarp::getBaseOrientation() const
 {
     std::lock_guard<std::mutex> lock(pImpl->mtx);
-    return pImpl->baseOrientation;
+    return pImpl->humanState.baseOrientation;
 }
 
 std::array<double, 6> HumanState_nwc_yarp::getBaseVelocity() const
 {
     std::lock_guard<std::mutex> lock(pImpl->mtx);
-    return pImpl->baseVelocity;
+    return pImpl->humanState.baseVelocity.value_or(std::array<double, 6>{});
 }
 
 std::array<double, 3> HumanState_nwc_yarp::getCoMPosition() const
 {
     std::lock_guard<std::mutex> lock(pImpl->mtx);
-    return pImpl->CoMPosition;
+    return pImpl->humanState.comPosition.value_or(std::array<double, 3>{});
 }
 
 std::array<double, 3> HumanState_nwc_yarp::getCoMVelocity() const
 {
     std::lock_guard<std::mutex> lock(pImpl->mtx);
-    return pImpl->CoMVelocity;
+    return pImpl->humanState.comVelocity.value_or(std::array<double, 3>{});
+}
+
+bool HumanState_nwc_yarp::registerHumanStateObserver(
+    hde::interfaces::IHumanStateObserver& observer)
+{
+    return pImpl->humanStateObservers.add(observer);
+}
+
+bool HumanState_nwc_yarp::unregisterHumanStateObserver(
+    hde::interfaces::IHumanStateObserver& observer)
+{
+    return pImpl->humanStateObservers.remove(observer);
 }

@@ -33,6 +33,7 @@ target_link_libraries(HumanStateProvider PUBLIC
     IHumanState
     IWearableTargets
     HumanDynamicsEstimation::utils
+    HumanDynamicsEstimation::human_state_utils
     HumanDynamicsEstimation::algorithms
     )
 

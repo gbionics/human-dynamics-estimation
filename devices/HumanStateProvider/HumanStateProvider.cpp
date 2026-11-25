@@ -4,6 +4,8 @@
 #include "HumanStateProvider.h"
 #include "IKWorkerPool.h"
 
+#include <hde/HumanStateObserverList.h>
+#include <hde/human_state_utils/HumanStateUtils.h>
 #include <hde/algorithms/DynamicalInverseKinematics.hpp>
 #include <hde/algorithms/InverseVelocityKinematics.hpp>
 #include <hde/utils/iDynTreeUtils.hpp>
@@ -15,6 +17,7 @@
 #include <yarp/os/LogStream.h>
 #include <yarp/os/ResourceFinder.h>
 #include <yarp/os/RpcServer.h>
+#include <yarp/os/Time.h>
 #include <yarp/os/Vocab.h>
 
 #include <iDynTree/EigenHelpers.h>
@@ -189,6 +192,11 @@ public:
     std::unique_ptr<IKWorkerPool> ikPool;
     SolutionIK solution;
     InverseVelocityKinematicsSolverName inverseVelocityKinematicsSolver;
+
+    // Latest bundle, guarded by mutex
+    hde::HumanState humanState;
+    hde::HumanStateObserverList humanStateObservers;
+    std::size_t reportedDroppedHumanStates = 0;
 
     double posTargetWeight;
     double rotTargetWeight;
@@ -443,6 +451,15 @@ bool HumanStateProvider::open(yarp::os::Searchable& config)
 
     if (!(config.check("period") && config.find("period").isFloat64())) {
         yInfo() << LogPrefix << "Using default period:" << DefaultPeriod << "s";
+    }
+
+    hde::utils::human_state::ObserverDispatchConfig dispatchConfig;
+    dispatchConfig.dispatch = hde::HumanStateObserverList::Dispatch::Async;
+    if (!hde::utils::human_state::parseObserverDispatchConfig(config, dispatchConfig, LogPrefix)
+        || !pImpl->humanStateObservers.configure(dispatchConfig.dispatch,
+                                                 dispatchConfig.queueSize)) {
+        yError() << LogPrefix << "Failed to configure the observer dispatch";
+        return false;
     }
 
     if (!(config.check("urdf") && config.find("urdf").isString())) {
@@ -1103,6 +1120,14 @@ bool HumanStateProvider::open(yarp::os::Searchable& config)
     pImpl->solution.jointPositions.resize(nrOfDOFs);
     pImpl->solution.jointVelocities.resize(nrOfDOFs);
 
+    pImpl->humanState.baseName = pImpl->floatingBaseFrame;
+    pImpl->humanState.jointNames.clear();
+    for (size_t jointIndex = 0; jointIndex < pImpl->humanModel.getNrOfJoints(); ++jointIndex) {
+        if (pImpl->humanModel.getJoint(jointIndex)->getNrOfDOFs() == 1) {
+            pImpl->humanState.jointNames.emplace_back(pImpl->humanModel.getJointName(jointIndex));
+        }
+    }
+
     pImpl->jointConfigurationSolution.resize(nrOfDOFs);
     pImpl->jointConfigurationSolution.zero();
 
@@ -1410,6 +1435,10 @@ bool HumanStateProvider::open(yarp::os::Searchable& config)
 
 bool HumanStateProvider::close()
 {
+    if (isRunning()) {
+        stop();
+    }
+    pImpl->humanStateObservers.clear();
     return true;
 }
 
@@ -1421,6 +1450,7 @@ void HumanStateProvider::run()
         askToStop();
         return;
     }
+    const double inputTimestamp = yarp::os::Time::now();
 
     // Solve Inverse Kinematics and Inverse Velocity Problems
     auto tick = std::chrono::high_resolution_clock::now();
@@ -1503,6 +1533,27 @@ void HumanStateProvider::run()
         // CoM position and velocity
         pImpl->solution.CoMPosition = {CoM_position[0], CoM_position[1], CoM_position[2]};
         pImpl->solution.CoMVelocity = {CoM_velocity[0], CoM_velocity[1], CoM_velocity[2]};
+
+        pImpl->humanState.timestamp = inputTimestamp;
+        ++pImpl->humanState.sequenceNumber;
+        pImpl->humanState.jointPositions = pImpl->solution.jointPositions;
+        pImpl->humanState.basePosition = pImpl->solution.basePosition;
+        pImpl->humanState.baseOrientation = pImpl->solution.baseOrientation;
+        pImpl->humanState.jointVelocities = pImpl->solution.jointVelocities;
+        pImpl->humanState.baseVelocity = pImpl->solution.baseVelocity;
+        pImpl->humanState.comPosition = pImpl->solution.CoMPosition;
+        pImpl->humanState.comVelocity = pImpl->solution.CoMVelocity;
+    }
+
+    // The bundle is written only by this thread, so it can be read without holding the mutex
+    pImpl->humanStateObservers.notify(pImpl->humanState);
+
+    const std::size_t droppedHumanStates = pImpl->humanStateObservers.droppedCount();
+    if (droppedHumanStates != pImpl->reportedDroppedHumanStates) {
+        yWarningThrottle(5.0) << LogPrefix << droppedHumanStates
+                              << "human states dropped so far because observers are slower than"
+                              << "the producer";
+        pImpl->reportedDroppedHumanStates = droppedHumanStates;
     }
 
     // Check for rpc command status and apply command
@@ -2916,6 +2967,7 @@ bool HumanStateProvider::detachAll()
         stop();
     }
 
+    pImpl->humanStateObservers.clear();
     pImpl->iWear = nullptr;
 
     return true;
@@ -3014,6 +3066,18 @@ std::array<double, 3> HumanStateProvider::getCoMVelocity() const
 {
     std::lock_guard<std::mutex> lock(pImpl->mutex);
     return pImpl->solution.CoMVelocity;
+}
+
+bool HumanStateProvider::registerHumanStateObserver(
+    hde::interfaces::IHumanStateObserver& observer)
+{
+    return pImpl->humanStateObservers.add(observer);
+}
+
+bool HumanStateProvider::unregisterHumanStateObserver(
+    hde::interfaces::IHumanStateObserver& observer)
+{
+    return pImpl->humanStateObservers.remove(observer);
 }
 
 std::vector<hde::TargetName> HumanStateProvider::getAllTargetsName() const

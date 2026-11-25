@@ -5,9 +5,9 @@
 #define HDE_DEVICES_HUMANSTATE_NWC_YARP
 
 #include <hde/interfaces/IHumanState.h>
+#include <hde/interfaces/IHumanStateObservable.h>
 
 #include <yarp/dev/DeviceDriver.h>
-#include <yarp/dev/IPreciselyTimed.h>
 #include <yarp/os/PeriodicThread.h>
 #include <yarp/os/TypedReaderCallback.h>
 
@@ -20,9 +20,16 @@ namespace hde::devices {
     class HumanState_nwc_yarp;
 } // namespace hde::devices
 
+/**
+ * @brief Network wrapper client that receives the human state published by HumanState_nws_yarp.
+ *
+ * Every received snapshot is forwarded to the registered hde::interfaces::IHumanStateObserver
+ * and stored to be returned by the hde::interfaces::IHumanState getters.
+ */
 class hde::devices::HumanState_nwc_yarp final
     : public yarp::dev::DeviceDriver
     , public hde::interfaces::IHumanState
+    , public hde::interfaces::IHumanStateObservable
     , public yarp::os::TypedReaderCallback<trintrin::msgs::HumanState>
     , public yarp::os::PeriodicThread
 {
@@ -62,6 +69,10 @@ public:
 
     std::array<double, 3> getCoMPosition() const override;
     std::array<double, 3> getCoMVelocity() const override;
+
+    // IHumanStateObservable interface
+    bool registerHumanStateObserver(hde::interfaces::IHumanStateObserver& observer) override;
+    bool unregisterHumanStateObserver(hde::interfaces::IHumanStateObserver& observer) override;
 };
 
 #endif // HDE_DEVICES_HUMANSTATE_NWC_YARP

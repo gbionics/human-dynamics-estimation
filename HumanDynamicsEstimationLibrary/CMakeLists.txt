@@ -6,3 +6,4 @@ include(AddComponent)
 
 add_subdirectory(algorithms)
 add_subdirectory(utils)
+add_subdirectory(human_state_utils)

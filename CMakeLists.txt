@@ -129,15 +129,14 @@ if(HUMANSTATEPROVIDER_ENABLE_YARP)
         add_subdirectory(XSensMVN)
     endif()
 
-    # HumanDynamicsEstimationLibrary is the only component installed into the
-    # ${PROJECT_NAME} export set, so the package config can only be generated
-    # when it is built.
+    # Only HumanDynamicsEstimationLibrary components and the IHumanState interface are installed
+    # into the ${PROJECT_NAME} export set, so the package config is generated only with YARP.
     install_basic_package_files(${PROJECT_NAME}
       VERSION ${${PROJECT_NAME}_VERSION}
       COMPATIBILITY AnyNewerVersion
       VARS_PREFIX ${PROJECT_NAME}
       NO_CHECK_REQUIRED_COMPONENTS_MACRO
-      DEPENDENCIES YARP trintrin Eigen3)
+      DEPENDENCIES YARP trintrin Eigen3 Threads)
 endif()
 
 # Add the uninstall target

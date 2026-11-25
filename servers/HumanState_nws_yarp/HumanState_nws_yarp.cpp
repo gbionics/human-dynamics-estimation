@@ -2,12 +2,16 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
 #include "HumanState_nws_yarp.h"
+#include <hde/ScopedHumanStateObserverRegistration.h>
+#include <hde/human_state_utils/HumanStateUtils.h>
 #include <hde/interfaces/IHumanState.h>
+#include <hde/interfaces/IHumanStateObservable.h>
 #include <trintrin/msgs/HumanState.h>
 
 #include <yarp/os/BufferedPort.h>
 #include <yarp/os/LogStream.h>
-#include <yarp/sig/Vector.h>
+#include <yarp/os/Stamp.h>
+#include <yarp/os/Time.h>
 
 const std::string DeviceName = "HumanState_nws_yarp";
 const std::string LogPrefix = DeviceName + " :";
@@ -15,23 +19,41 @@ constexpr double DefaultPeriod = 0.01;
 
 using namespace hde::servers;
 
+enum class PublishMode
+{
+    Auto,
+    Event,
+    Polling
+};
+
 class HumanState_nws_yarp::impl
 {
 public:
     hde::interfaces::IHumanState* iHumanState = nullptr;
+    hde::ScopedHumanStateObserverRegistration registration;
     yarp::os::BufferedPort<trintrin::msgs::HumanState> outputPort;
 
-    // buffer variables
-    std::array<double, 3> CoMPositionInterface;
-    std::array<double, 3> CoMVelocityInterface;
-    std::array<double, 3> basePositionInterface;
-    std::array<double, 4> baseOrientationInterface;
-    std::array<double, 6> baseVelocity;
-    std::vector<double> jointPositionsInterface;
-    std::vector<double> jointVelocitiesInterface;
-    std::vector<std::string> jointNames;
-    std::string baseName;
+    bool periodConfigured = false;
+    bool strictWrite = true;
+    PublishMode publishMode = PublishMode::Auto;
+
+    // Sequence number used when polling IHumanState
+    std::size_t pollingSequenceNumber = 0;
+
+    /**
+     * @brief Publish a snapshot on the output port, with its timestamp in the envelope.
+     * @param state The snapshot to publish.
+     */
+    void publish(const hde::HumanState& state);
 };
+
+void HumanState_nws_yarp::impl::publish(const hde::HumanState& state)
+{
+    yarp::os::Stamp stamp;
+    hde::utils::human_state::toMessage(state, outputPort.prepare(), stamp);
+    outputPort.setEnvelope(stamp);
+    outputPort.write(strictWrite);
+}
 
 HumanState_nws_yarp::HumanState_nws_yarp()
     : PeriodicThread(DefaultPeriod)
@@ -55,12 +77,37 @@ bool HumanState_nws_yarp::open(yarp::os::Searchable& config)
         return false;
     }
 
+    if (config.check("strictWrite") && !config.find("strictWrite").isBool()) {
+        yError() << LogPrefix << "strictWrite option is not a boolean";
+        return false;
+    }
+
+    const std::string publishMode =
+        config.check("publishMode", yarp::os::Value(std::string("auto"))).asString();
+    if (publishMode == "auto") {
+        pImpl->publishMode = PublishMode::Auto;
+    }
+    else if (publishMode == "event") {
+        pImpl->publishMode = PublishMode::Event;
+    }
+    else if (publishMode == "polling") {
+        pImpl->publishMode = PublishMode::Polling;
+    }
+    else {
+        yError() << LogPrefix << "publishMode must be one of \"auto\", \"event\" or \"polling\"";
+        return false;
+    }
+
     // ===============================
     // PARSE THE CONFIGURATION OPTIONS
     // ===============================
 
     double period = config.check("period", yarp::os::Value(DefaultPeriod)).asFloat64();
+    pImpl->periodConfigured = config.check("period");
+    pImpl->strictWrite = config.check("strictWrite", yarp::os::Value(true)).asBool();
     std::string outputPortName = config.find("outputPort").asString();
+
+    yInfo() << LogPrefix << "publishMode:" << publishMode << "- strictWrite:" << pImpl->strictWrite;
 
     // =============
     // OPEN THE PORT
@@ -80,78 +127,25 @@ bool HumanState_nws_yarp::open(yarp::os::Searchable& config)
     return true;
 }
 
-#include <iostream>
-
 bool HumanState_nws_yarp::close()
 {
+    if (pImpl->registration.isRegistered()) {
+        detach();
+    }
     return true;
 }
 
 void HumanState_nws_yarp::run()
 {
+    hde::HumanState state = hde::utils::human_state::readHumanState(
+        *pImpl->iHumanState, yarp::os::Time::now(), /*includeNames=*/true);
+    state.sequenceNumber = ++pImpl->pollingSequenceNumber;
+    pImpl->publish(state);
+}
 
-    // Get data from the interface
-    pImpl->CoMPositionInterface = pImpl->iHumanState->getCoMPosition();
-    pImpl->CoMVelocityInterface = pImpl->iHumanState->getCoMVelocity();
-    pImpl->basePositionInterface = pImpl->iHumanState->getBasePosition();
-    pImpl->baseOrientationInterface = pImpl->iHumanState->getBaseOrientation();
-    pImpl->baseVelocity = pImpl->iHumanState->getBaseVelocity();
-    pImpl->jointPositionsInterface = pImpl->iHumanState->getJointPositions();
-    pImpl->jointVelocitiesInterface = pImpl->iHumanState->getJointVelocities();
-    pImpl->jointNames = pImpl->iHumanState->getJointNames();
-    pImpl->baseName = pImpl->iHumanState->getBaseName();
-
-    // Prepare the message
-    trintrin::msgs::HumanState& humanStateData = pImpl->outputPort.prepare();
-
-    // Convert the COM position
-    humanStateData.CoMPositionWRTGlobal = {
-        pImpl->CoMPositionInterface[0], pImpl->CoMPositionInterface[1], pImpl->CoMPositionInterface[2]};
-
-    // Convert the COM velocity
-    humanStateData.CoMVelocityWRTGlobal = {
-        pImpl->CoMVelocityInterface[0], pImpl->CoMVelocityInterface[1], pImpl->CoMVelocityInterface[2]};
-
-    // Convert the base position
-    humanStateData.baseOriginWRTGlobal = {
-        pImpl->basePositionInterface[0], pImpl->basePositionInterface[1], pImpl->basePositionInterface[2]};
-
-    // Convert the base orientation
-    humanStateData.baseOrientationWRTGlobal = {
-        pImpl->baseOrientationInterface[0], {pImpl->baseOrientationInterface[1], pImpl->baseOrientationInterface[2], pImpl->baseOrientationInterface[3]}};
-
-    // Convert the base velocity
-    humanStateData.baseVelocityWRTGlobal.resize(6);
-    humanStateData.baseVelocityWRTGlobal[0] = pImpl->baseVelocity[0];
-    humanStateData.baseVelocityWRTGlobal[1] = pImpl->baseVelocity[1];
-    humanStateData.baseVelocityWRTGlobal[2] = pImpl->baseVelocity[2];
-    humanStateData.baseVelocityWRTGlobal[3] = pImpl->baseVelocity[3];
-    humanStateData.baseVelocityWRTGlobal[4] = pImpl->baseVelocity[4];
-    humanStateData.baseVelocityWRTGlobal[5] = pImpl->baseVelocity[5];
-
-    // Convert the joint names
-    humanStateData.jointNames.resize(pImpl->jointPositionsInterface.size());
-    for (unsigned i = 0; i < pImpl->jointPositionsInterface.size(); ++i) {
-        humanStateData.jointNames[i] = pImpl->jointNames[i];
-    }
-
-    // Convert the joint positions
-    humanStateData.positions.resize(pImpl->jointPositionsInterface.size());
-    for (unsigned i = 0; i < pImpl->jointPositionsInterface.size(); ++i) {
-        humanStateData.positions[i] = pImpl->jointPositionsInterface[i];
-    }
-
-    // Convert the joint velocities
-    humanStateData.velocities.resize(pImpl->jointVelocitiesInterface.size());
-    for (unsigned i = 0; i < pImpl->jointVelocitiesInterface.size(); ++i) {
-        humanStateData.velocities[i] = pImpl->jointVelocitiesInterface[i];
-    }
-
-    // Store the name of the base link
-    humanStateData.baseName = pImpl->baseName;
-
-    // Send the data
-    pImpl->outputPort.write(/*forceStrict=*/true);
+void HumanState_nws_yarp::onHumanState(const hde::HumanState& state)
+{
+    pImpl->publish(state);
 }
 
 bool HumanState_nws_yarp::attach(yarp::dev::PolyDriver* poly)
@@ -161,10 +155,42 @@ bool HumanState_nws_yarp::attach(yarp::dev::PolyDriver* poly)
         return false;
     }
 
-    if (pImpl->iHumanState || !poly->view(pImpl->iHumanState) || !pImpl->iHumanState) {
-        yError() << LogPrefix << "Failed to view the IHumanState interface from the PolyDriver";
+    if (pImpl->iHumanState || pImpl->registration.isRegistered()) {
+        yError() << LogPrefix << "A PolyDriver is already attached";
         return false;
     }
+
+    hde::interfaces::IHumanStateObservable* observable = nullptr;
+    hde::interfaces::IHumanState* iHumanState = nullptr;
+    hde::utils::human_state::viewHumanStateSource(poly, observable, iHumanState);
+
+    const bool useEvents = pImpl->publishMode == PublishMode::Event
+                           || (pImpl->publishMode == PublishMode::Auto && observable);
+
+    if (useEvents) {
+        if (!observable) {
+            yError() << LogPrefix << "The PolyDriver does not implement IHumanStateObservable";
+            return false;
+        }
+        if (!pImpl->registration.reset(*observable, *this)) {
+            yError() << LogPrefix << "Failed to register to the IHumanStateObservable interface";
+            return false;
+        }
+        yInfo() << LogPrefix << "Publishing the human state as soon as it is produced";
+        if (pImpl->periodConfigured) {
+            yWarning() << LogPrefix
+                       << "The period option is ignored, the publishing rate is the producer rate";
+        }
+        return true;
+    }
+
+    if (!iHumanState) {
+        yError() << LogPrefix << "The PolyDriver does not implement IHumanState";
+        return false;
+    }
+    pImpl->iHumanState = iHumanState;
+
+    yInfo() << LogPrefix << "Polling the IHumanState interface";
 
     // ===================
     // CHECK THE INTERFACE
@@ -203,6 +229,8 @@ void HumanState_nws_yarp::threadRelease() {}
 
 bool HumanState_nws_yarp::detach()
 {
+    pImpl->registration.reset();
+
     while (isRunning()) {
         stop();
     }

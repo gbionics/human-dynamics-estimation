@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: Fondazione Istituto Italiano di Tecnologia (IIT)
 // SPDX-License-Identifier: BSD-3-Clause
 
+#include <hde/ScopedHumanStateObserverRegistration.h>
 #include <hde/interfaces/IHumanState.h>
+#include <hde/interfaces/IHumanStateObservable.h>
 #include <hde/interfaces/IHumanWrench.h>
 #include <hde/interfaces/IWearableTargets.h>
 #include <hde/interfaces/IHumanDynamics.h>
@@ -18,6 +20,7 @@
 #include <iostream>
 #include <chrono>
 #include <cmath>
+#include <mutex>
 #include <thread>
 #include <csignal>
 #include <unordered_map>
@@ -34,6 +37,41 @@ struct JointEffortData
     std::vector<iDynTree::JointIndex> fakeJointsIndices;
     double effortMax;
     double effort;
+};
+
+/**
+ * @brief Observer that stores the latest received human state, to be consumed by the render loop.
+ */
+class HumanStateCache : public hde::interfaces::IHumanStateObserver
+{
+public:
+    void onHumanState(const hde::HumanState& state) override
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        m_state = state;
+        m_hasNewState = true;
+    }
+
+    /**
+     * @brief Get the latest human state, if a new one was received since the last call.
+     * @param state Updated with the latest human state only if a new one is available.
+     * @return True if state was updated, false otherwise.
+     */
+    bool getLatest(hde::HumanState& state)
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        if (!m_hasNewState) {
+            return false;
+        }
+        state = m_state;
+        m_hasNewState = false;
+        return true;
+    }
+
+private:
+    std::mutex m_mutex;
+    hde::HumanState m_state;
+    bool m_hasNewState{false};
 };
 
 void my_handler(int signal)
@@ -515,8 +553,13 @@ int main(int argc, char* argv[])
 
 
     // initialize iHumanState interface from client
+    // Declared before the client device so that it outlives it
+    HumanStateCache humanStateCache;
+    hde::HumanState humanState;
     yarp::dev::PolyDriver humanStateClientDevice;
-    hde::interfaces::IHumanState* iHumanState{nullptr};
+    hde::interfaces::IHumanStateObservable* iHumanStateObservable{nullptr};
+    // Declared after the client device so that it unregisters before the device is closed
+    hde::ScopedHumanStateObserverRegistration humanStateRegistration;
 
     bool autoReconnect = rf.check("autoReconnect", yarp::os::Value(false)).asBool();
 
@@ -530,29 +573,34 @@ int main(int argc, char* argv[])
         yError() << LogPrefix << "Failed to connect client device (iHumanState)";
         return EXIT_FAILURE;
     }
-    if(!humanStateClientDevice.view(iHumanState) || !iHumanState )
+    if(!humanStateClientDevice.view(iHumanStateObservable) || !iHumanStateObservable )
     {
-        yError() << LogPrefix << "Failed to view iHumanState interface";
+        yError() << LogPrefix << "Failed to view iHumanStateObservable interface";
+        return EXIT_FAILURE;
+    }
+    if (!humanStateRegistration.reset(*iHumanStateObservable, humanStateCache))
+    {
+        yError() << LogPrefix << "Failed to register to the iHumanStateObservable interface";
         return EXIT_FAILURE;
     }
 
-    // wait for the iHumanState to be initialized
-    while (iHumanState->getBaseName().empty())
+    // wait for the first human state
+    while (!humanStateCache.getLatest(humanState))
     {
         std::this_thread::sleep_for(std::chrono::seconds(1));
         yInfo() << LogPrefix << "Waiting for data from HumanStateClient";
     }
      
     // compare the iHumanState base and joint names with the visualization model
-    yInfo() << LogPrefix << "Human State Interface providing data for the base link [ " << iHumanState->getBaseName() << " ]";
-    if ( iHumanState->getBaseName() != model.getLinkName(model.getDefaultBaseLink()))
+    yInfo() << LogPrefix << "Human State Interface providing data for the base link [ " << humanState.baseName << " ]";
+    if ( humanState.baseName != model.getLinkName(model.getDefaultBaseLink()))
     {
-        model.setDefaultBaseLink(model.getLinkIndex(iHumanState->getBaseName()));
-        yInfo() << LogPrefix << "Default base link of the visualized model is changed to " << iHumanState->getBaseName();
+        model.setDefaultBaseLink(model.getLinkIndex(humanState.baseName));
+        yInfo() << LogPrefix << "Default base link of the visualized model is changed to " << humanState.baseName;
     }
-    yInfo() << LogPrefix << "Human State Interface providing data from [ " << iHumanState->getJointNames().size() << " ] joints";
+    yInfo() << LogPrefix << "Human State Interface providing data from [ " << humanState.jointNames.size() << " ] joints";
     
-    for (auto jointName : iHumanState->getJointNames())
+    for (auto jointName : humanState.jointNames)
     {
         if (model.getJointIndex(jointName) == iDynTree::JOINT_INVALID_INDEX)
         {
@@ -838,11 +886,12 @@ int main(int argc, char* argv[])
             continue;
         }
 
-        // read values from iHumanState
-        basePositionInterface = iHumanState->getBasePosition();
-        baseOrientationInterface = iHumanState->getBaseOrientation();
-        jointPositionsInterface = iHumanState->getJointPositions();
-        jointNames = iHumanState->getJointNames();
+        // keep the previous human state if no new one was received
+        humanStateCache.getLatest(humanState);
+        basePositionInterface = humanState.basePosition;
+        baseOrientationInterface = humanState.baseOrientation;
+        jointPositionsInterface = humanState.jointPositions;
+        jointNames = humanState.jointNames;
 
         baseOrientationQuaternion.setVal(0, baseOrientationInterface.at(0));
         baseOrientationQuaternion.setVal(1, baseOrientationInterface.at(1));
@@ -988,6 +1037,7 @@ int main(int argc, char* argv[])
     }
 
     viz.close();
+    humanStateRegistration.reset();
     humanStateClientDevice.close();
     wearableTargetsClientDevice.close();
     humanWrenchClientDevice.close();

@@ -2,12 +2,18 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
 #include "HumanLogger.h"
+#include <hde/ScopedHumanStateObserverRegistration.h>
+#include <hde/human_state_utils/HumanStateUtils.h>
 #include <hde/interfaces/IHumanState.h>
+#include <hde/interfaces/IHumanStateObservable.h>
 #include <hde/interfaces/IHumanDynamics.h>
 #include <hde/interfaces/IHumanWrench.h>
 
 #include <algorithm>
+#include <array>
+#include <atomic>
 #include <functional>
+#include <limits>
 #include <mutex>
 #include <vector>
 #include <yarp/os/BufferedPort.h>
@@ -20,6 +26,12 @@
 const std::string LoggerName = "HumanLogger";
 const std::string LogPrefix = LoggerName + " :";
 constexpr double DefaultPeriod = 0.01;
+
+namespace {
+    constexpr double NotAvailable = std::numeric_limits<double>::quiet_NaN();
+    constexpr std::array<double, 6> MissingArray6{
+        NotAvailable, NotAvailable, NotAvailable, NotAvailable, NotAvailable, NotAvailable};
+} // namespace
 
 namespace hde {
     namespace devices {
@@ -56,22 +68,30 @@ public:
                                    bool& option);
     bool configureBufferManager();
 
+    /**
+     * @brief Log a human state snapshot, writing NaN for the missing measurements.
+     * @param state The snapshot to log.
+     */
+    void logHumanState(const hde::HumanState& state);
+
     size_t waitingFirstReadCounter = 1;
 
     interfaces::IHumanState* iHumanState = nullptr;
+    interfaces::IHumanStateObservable* iHumanStateObservable = nullptr;
+    hde::ScopedHumanStateObserverRegistration humanStateRegistration;
     interfaces::IHumanDynamics* iHumanDynamics = nullptr;
     interfaces::IHumanWrench* iHumanWrench = nullptr;
     HumanLoggerSettings settings;
     robometry::BufferConfig bufferConfig;
     robometry::BufferManager bufferManager;
 
+    // Events received before the buffer manager is configured are only used to get the joint names
+    std::atomic<bool> humanStateLoggingReady{false};
+    std::mutex firstJointNamesMutex;
+    std::vector<std::string> firstJointNames;
+
     // buffer variables
     // iHumanState
-    std::array<double, 3> basePosition;
-    std::array<double, 4> baseOrientation;
-    std::array<double, 6> baseVelocity;
-    std::vector<double> jointPositions;
-    std::vector<double> jointVelocities;
     std::vector<std::string> jointNamesState;
     // iHumanDynamics
     std::vector<double> jointTorques;
@@ -102,7 +122,7 @@ void HumanLogger::run()
 {
     auto timeNow = yarp::os::Time::now();
 
-    if (pImpl->settings.logHumanState)
+    if (pImpl->settings.logHumanState && !pImpl->iHumanStateObservable)
     {
         if(!pImpl->iHumanState) {
             yError() << LogPrefix << "The IHumanState pointer is null in the driver loop.";
@@ -110,29 +130,8 @@ void HumanLogger::run()
             return;
         }
 
-        pImpl->basePosition = pImpl->iHumanState->getBasePosition();
-        pImpl->baseOrientation = pImpl->iHumanState->getBaseOrientation();
-        pImpl->baseVelocity = pImpl->iHumanState->getBaseVelocity();
-        pImpl->jointPositions = pImpl->iHumanState->getJointPositions();
-        pImpl->jointVelocities = pImpl->iHumanState->getJointVelocities();
-
-        if (pImpl->loggerType == LoggerType::MATLAB) {
-            pImpl->bufferManager.push_back(pImpl->basePosition,
-                                           timeNow,
-                                           "human_state::base_position");
-            pImpl->bufferManager.push_back(pImpl->baseOrientation,
-                                           timeNow,
-                                           "human_state::base_orientation");
-            pImpl->bufferManager.push_back(pImpl->baseVelocity,
-                                           timeNow,
-                                           "human_state::base_velocity");
-            pImpl->bufferManager.push_back(pImpl->jointPositions,
-                                           timeNow,
-                                           "joints_state::positions");
-            pImpl->bufferManager.push_back(pImpl->jointVelocities,
-                                           timeNow,
-                                           "joints_state::velocities");
-        }
+        pImpl->logHumanState(hde::utils::human_state::readHumanState(
+            *pImpl->iHumanState, timeNow, /*includeNames=*/false));
     }
 
     if (pImpl->settings.logHumanDynamics)
@@ -168,6 +167,43 @@ void HumanLogger::run()
                                            "human_wrench::wrenches");
         }
     }
+}
+
+// =============================
+// IHumanStateObserver interface
+// =============================
+
+void HumanLogger::onHumanState(const hde::HumanState& state)
+{
+    if (!pImpl->humanStateLoggingReady) {
+        std::lock_guard<std::mutex> lock(pImpl->firstJointNamesMutex);
+        if (pImpl->firstJointNames.empty()) {
+            pImpl->firstJointNames = state.jointNames;
+        }
+        return;
+    }
+
+    pImpl->logHumanState(state);
+}
+
+void HumanLogger::impl::logHumanState(const hde::HumanState& state)
+{
+    if (loggerType != LoggerType::MATLAB) {
+        return;
+    }
+
+    bufferManager.push_back(state.basePosition, state.timestamp, "human_state::base_position");
+    bufferManager.push_back(
+        state.baseOrientation, state.timestamp, "human_state::base_orientation");
+    bufferManager.push_back(state.baseVelocity.value_or(MissingArray6),
+                            state.timestamp,
+                            "human_state::base_velocity");
+    bufferManager.push_back(state.jointPositions, state.timestamp, "joints_state::positions");
+    bufferManager.push_back(state.jointVelocities
+                                ? *state.jointVelocities
+                                : std::vector<double>(jointNamesState.size(), NotAvailable),
+                            state.timestamp,
+                            "joints_state::velocities");
 }
 
 // ======================
@@ -320,6 +356,8 @@ void HumanLogger::impl::checkAndLoadBooleanOption(yarp::os::Searchable& config,
 
 bool HumanLogger::close()
 {
+    pImpl->humanStateRegistration.reset();
+    pImpl->iHumanStateObservable = nullptr;
     if (!pImpl->bufferConfig.auto_save) {
         pImpl->bufferManager.saveToFile();
     }
@@ -341,7 +379,6 @@ bool HumanLogger::impl::configureBufferManager()
     if(settings.logHumanState) {
         if (loggerType == LoggerType::MATLAB)
         {
-            jointNamesState =  iHumanState->getJointNames();
             ok = ok && bufferManager.addChannel({"human_state::base_position", {3, 1}});
             ok = ok && bufferManager.addChannel({"human_state::base_orientation", {4, 1}});
             ok = ok && bufferManager.addChannel({"human_state::base_velocity", {6, 1}});
@@ -399,20 +436,30 @@ bool HumanLogger::attachAll(const yarp::dev::PolyDriverList& driverList)
 
         // Get the device name from the driver
         interfaces::IHumanState* tmpIHumanState = nullptr;
+        interfaces::IHumanStateObservable* tmpIHumanStateObservable = nullptr;
         interfaces::IHumanDynamics* tmpIHumanDynamics = nullptr;
         interfaces::IHumanWrench* tmpIHumanWrench = nullptr;
 
-        // View IHumanState
-        if(pImpl->settings.logHumanState && !pImpl->iHumanState && poly->view(tmpIHumanState))
+        // View IHumanStateObservable, otherwise IHumanState
+        if (pImpl->settings.logHumanState && !pImpl->iHumanStateObservable && !pImpl->iHumanState)
         {
-            // Check the interface
-            while (tmpIHumanState->getNumberOfJoints() == 0
-                    || tmpIHumanState->getNumberOfJoints() != tmpIHumanState->getJointNames().size()) {
-                yInfo() << LogPrefix << "IHumanState interface waiting for first data. Waiting...";
-                yarp::os::Time::delay(5);
+            hde::utils::human_state::viewHumanStateSource(
+                poly, tmpIHumanStateObservable, tmpIHumanState);
+            if (tmpIHumanStateObservable)
+            {
+                pImpl->iHumanStateObservable = tmpIHumanStateObservable;
             }
+            else if (tmpIHumanState)
+            {
+                // Check the interface
+                while (tmpIHumanState->getNumberOfJoints() == 0
+                        || tmpIHumanState->getNumberOfJoints() != tmpIHumanState->getJointNames().size()) {
+                    yInfo() << LogPrefix << "IHumanState interface waiting for first data. Waiting...";
+                    yarp::os::Time::delay(5);
+                }
 
-            pImpl->iHumanState = tmpIHumanState;
+                pImpl->iHumanState = tmpIHumanState;
+            }
         }
 
         // View IHumanDynamics
@@ -443,7 +490,7 @@ bool HumanLogger::attachAll(const yarp::dev::PolyDriverList& driverList)
             pImpl->iHumanWrench = tmpIHumanWrench;
         }
 
-        if(!tmpIHumanState && !tmpIHumanDynamics && !tmpIHumanWrench)
+        if(!tmpIHumanState && !tmpIHumanStateObservable && !tmpIHumanDynamics && !tmpIHumanWrench)
         {
             yError()<<LogPrefix<<"The device"<<deviceKey<<"does not implement any of the attachable interfaces!";
             return false;
@@ -455,9 +502,9 @@ bool HumanLogger::attachAll(const yarp::dev::PolyDriverList& driverList)
     }
 
     // Check IHumanState interface
-    if (pImpl->settings.logHumanState && !pImpl->iHumanState)
+    if (pImpl->settings.logHumanState && !pImpl->iHumanState && !pImpl->iHumanStateObservable)
     {
-        yError()<<LogPrefix<<"No IHumanState interface attached, stopping";
+        yError()<<LogPrefix<<"No IHumanStateObservable or IHumanState interface attached, stopping";
         return false;
     }
 
@@ -475,14 +522,40 @@ bool HumanLogger::attachAll(const yarp::dev::PolyDriverList& driverList)
         return false;
     }
 
+    if (pImpl->iHumanStateObservable) {
+        if (!pImpl->humanStateRegistration.reset(*pImpl->iHumanStateObservable, *this)) {
+            yError() << LogPrefix << "Failed to register to the IHumanStateObservable interface.";
+            return false;
+        }
+
+        while (true) {
+            {
+                std::lock_guard<std::mutex> lock(pImpl->firstJointNamesMutex);
+                if (!pImpl->firstJointNames.empty()) {
+                    pImpl->jointNamesState = pImpl->firstJointNames;
+                    break;
+                }
+            }
+            yInfo() << LogPrefix << "IHumanStateObservable interface waiting for first data. Waiting...";
+            yarp::os::Time::delay(5);
+        }
+        yInfo() << LogPrefix << "Logging the human state as soon as it is produced";
+    }
+    else if (pImpl->iHumanState) {
+        pImpl->jointNamesState = pImpl->iHumanState->getJointNames();
+    }
+
     if (!pImpl->configureBufferManager()) {
         yError() << LogPrefix << "Failed to configure buffer manager for the logger.";
+        detachAll();
         return false;
     }
+    pImpl->humanStateLoggingReady = true;
 
     // Start the periodic thread
     if(!start()) {
         yError() << LogPrefix << "Failed to start the loop.";
+        detachAll();
         return false;
     }
 
@@ -495,6 +568,10 @@ bool HumanLogger::attachAll(const yarp::dev::PolyDriverList& driverList)
 
 bool HumanLogger::detachAll()
 {
+    pImpl->humanStateRegistration.reset();
+    pImpl->iHumanStateObservable = nullptr;
+    pImpl->humanStateLoggingReady = false;
+
     while (isRunning()) {
         stop();
     }
