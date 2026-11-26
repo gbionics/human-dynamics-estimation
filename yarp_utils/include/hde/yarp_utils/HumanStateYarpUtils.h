@@ -43,7 +43,8 @@ namespace hde::yarp_utils {
     /**
      * @brief Convert a snapshot to a network message and its envelope.
      *
-     * Missing fields are written as NaN, keeping the size expected by older clients.
+     * Missing joint and base velocities are written as empty lists. Missing CoM position and
+     * velocity are written as NaN, since their fields have a fixed size.
      *
      * @param state The snapshot.
      * @param message The message to fill.
@@ -56,7 +57,8 @@ namespace hde::yarp_utils {
     /**
      * @brief Convert a network message and its envelope to a snapshot.
      *
-     * Empty lists and values containing NaN are converted to missing fields.
+     * Empty joint velocities, base velocity without 6 values, and CoM fields containing NaN are
+     * converted to missing fields.
      *
      * @param message The message.
      * @param stamp The envelope of the message.

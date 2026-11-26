@@ -21,7 +21,7 @@ namespace hde::servers {
  * hde::interfaces::IHumanStateObservable, as soon as it is produced.
  *
  * The timestamp and sequence number of each snapshot are sent in the port envelope. Missing
- * measurements are sent as NaN.
+ * joint and base velocities are sent as empty lists, missing CoM position and velocity as NaN.
  *
  * Parameters:
  * | Name        | Type   | Default | Description                                            |

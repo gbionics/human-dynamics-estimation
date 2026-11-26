@@ -17,8 +17,6 @@
 namespace {
     constexpr double NotAvailable = std::numeric_limits<double>::quiet_NaN();
     constexpr std::array<double, 3> MissingArray3{NotAvailable, NotAvailable, NotAvailable};
-    constexpr std::array<double, 6> MissingArray6{
-        NotAvailable, NotAvailable, NotAvailable, NotAvailable, NotAvailable, NotAvailable};
 
     bool containsNaN(const double* begin, const double* end)
     {
@@ -78,9 +76,7 @@ namespace hde::yarp_utils {
         message.jointNames = state.jointNames;
         message.baseName = state.baseName;
         message.positions = state.jointPositions;
-        message.velocities = state.jointVelocities
-                                 ? *state.jointVelocities
-                                 : std::vector<double>(state.jointPositions.size(), NotAvailable);
+        message.velocities = state.jointVelocities.value_or(std::vector<double>{});
 
         message.baseOriginWRTGlobal = {
             state.basePosition[0], state.basePosition[1], state.basePosition[2]};
@@ -88,9 +84,13 @@ namespace hde::yarp_utils {
             state.baseOrientation[0],
             {state.baseOrientation[1], state.baseOrientation[2], state.baseOrientation[3]}};
 
-        const auto baseVelocity = state.baseVelocity.value_or(MissingArray6);
-        message.baseVelocityWRTGlobal.assign(baseVelocity.begin(), baseVelocity.end());
+        message.baseVelocityWRTGlobal.clear();
+        if (state.baseVelocity) {
+            message.baseVelocityWRTGlobal.assign(state.baseVelocity->begin(),
+                                                 state.baseVelocity->end());
+        }
 
+        // The CoM fields are fixed-size structs, so they cannot be empty
         const auto comPosition = state.comPosition.value_or(MissingArray3);
         const auto comVelocity = state.comVelocity.value_or(MissingArray3);
         message.CoMPositionWRTGlobal = {comPosition[0], comPosition[1], comPosition[2]};
@@ -123,22 +123,20 @@ namespace hde::yarp_utils {
                                  message.baseOrientationWRTGlobal.imaginary.y,
                                  message.baseOrientationWRTGlobal.imaginary.z};
 
-        const auto& velocities = message.velocities;
         state.jointVelocities.reset();
-        if (!velocities.empty()
-            && !containsNaN(velocities.data(), velocities.data() + velocities.size())) {
-            state.jointVelocities = velocities;
+        if (!message.velocities.empty()) {
+            state.jointVelocities = message.velocities;
         }
 
         const auto& baseVelocity = message.baseVelocityWRTGlobal;
         state.baseVelocity.reset();
         if (baseVelocity.size() == 6) {
-            state.baseVelocity = toOptional<6>({baseVelocity[0],
-                                                baseVelocity[1],
-                                                baseVelocity[2],
-                                                baseVelocity[3],
-                                                baseVelocity[4],
-                                                baseVelocity[5]});
+            state.baseVelocity = {baseVelocity[0],
+                                  baseVelocity[1],
+                                  baseVelocity[2],
+                                  baseVelocity[3],
+                                  baseVelocity[4],
+                                  baseVelocity[5]};
         }
 
         state.comPosition = toOptional<3>({message.CoMPositionWRTGlobal.x,
@@ -161,7 +159,10 @@ namespace hde::yarp_utils {
         state.jointPositions = iHumanState.getJointPositions();
         state.basePosition = iHumanState.getBasePosition();
         state.baseOrientation = iHumanState.getBaseOrientation();
-        state.jointVelocities = iHumanState.getJointVelocities();
+        auto jointVelocities = iHumanState.getJointVelocities();
+        if (!jointVelocities.empty()) {
+            state.jointVelocities = std::move(jointVelocities);
+        }
         state.baseVelocity = iHumanState.getBaseVelocity();
         state.comPosition = iHumanState.getCoMPosition();
         state.comVelocity = iHumanState.getCoMVelocity();
