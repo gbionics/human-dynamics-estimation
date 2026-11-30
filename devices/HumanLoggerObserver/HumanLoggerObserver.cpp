@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
 #include "HumanLoggerObserver.h"
+#include "HumanLoggerUtils.h"
 
 #include <hde/ScopedHumanStateObserverRegistration.h>
 #include <hde/interfaces/IHumanStateObservable.h>
@@ -64,67 +65,16 @@ public:
 
 bool HumanLoggerObserver::impl::loadSettings(const yarp::os::Searchable& config)
 {
-    if (!(config.check("experimentName") && config.find("experimentName").isString())) {
-        yError() << LogPrefix << "experimentName option not found or not valid";
-        return false;
-    }
-    bufferConfig.filename = config.find("experimentName").asString();
-
-    if (!(config.check("n_samples") && config.find("n_samples").isInt32())) {
-        yError() << LogPrefix << "n_samples option not found or not valid";
-        return false;
-    }
-    bufferConfig.n_samples = config.find("n_samples").asInt32();
-
-    if (config.check("path") && config.find("path").isString()) {
-        bufferConfig.path = config.find("path").asString();
-    }
-
-    bufferConfig.yarp_robot_name =
-        config.check("yarp_robot_name", yarp::os::Value("human-gazebo")).asString();
-
-    bufferConfig.save_periodically =
-        config.check("save_periodically", yarp::os::Value(false)).asBool();
-    if (bufferConfig.save_periodically) {
-        if (!(config.check("save_period") && config.find("save_period").isFloat64())) {
-            yError() << LogPrefix << "save_period option not found or not valid";
-            return false;
-        }
-        bufferConfig.save_period = config.find("save_period").asFloat64();
-
-        if (config.check("data_threshold") && config.find("data_threshold").isInt32()) {
-            bufferConfig.data_threshold = config.find("data_threshold").asInt32();
-        }
-    }
-
-    bufferConfig.auto_save = config.check("auto_save", yarp::os::Value(false)).asBool();
-    bufferConfig.mat_file_version = matioCpp::FileVersion::MAT7_3;
-
-    if (!(bufferConfig.auto_save || bufferConfig.save_periodically)) {
-        yError() << LogPrefix
-                 << "Both auto_save and save_periodically are false, nothing would be saved";
-        return false;
-    }
-
     saveBufferManagerConfiguration =
         config.check("saveBufferManagerConfiguration", yarp::os::Value(false)).asBool();
-
-    return true;
+    return logger_utils::loadBufferConfig(config, bufferConfig, LogPrefix);
 }
 
 bool HumanLoggerObserver::impl::configureBufferManager(const std::vector<std::string>& jointNames)
 {
     numberOfJoints = jointNames.size();
-
-    bool ok = bufferManager.addChannel({"human_state::base_position", {3, 1}});
-    ok = ok && bufferManager.addChannel({"human_state::base_orientation", {4, 1}});
-    ok = ok && bufferManager.addChannel({"human_state::base_velocity", {6, 1}});
-    ok = ok
-         && bufferManager.addChannel({"joints_state::positions", {numberOfJoints, 1}, jointNames});
-    ok = ok
-         && bufferManager.addChannel(
-             {"joints_state::velocities", {numberOfJoints, 1}, jointNames});
-    return ok && bufferManager.configure(bufferConfig);
+    return logger_utils::addHumanStateChannels(bufferManager, jointNames)
+           && bufferManager.configure(bufferConfig);
 }
 
 bool HumanLoggerObserver::impl::save()
@@ -133,17 +83,8 @@ bool HumanLoggerObserver::impl::save()
         return true;
     }
     configured = false;
-
-    if (!bufferConfig.auto_save) {
-        bufferManager.saveToFile();
-    }
-
-    if (saveBufferManagerConfiguration) {
-        const auto config = bufferManager.getBufferConfig();
-        return bufferConfigToJson(
-            config, config.path + "bufferConfig" + config.filename + ".json");
-    }
-    return true;
+    return logger_utils::saveBuffers(
+        bufferManager, bufferConfig.auto_save, saveBufferManagerConfiguration);
 }
 
 HumanLoggerObserver::HumanLoggerObserver()
@@ -184,16 +125,16 @@ void HumanLoggerObserver::onHumanState(const hde::HumanState& state)
     }
 
     auto& buffer = pImpl->bufferManager;
-    buffer.push_back(state.basePosition, state.timestamp, "human_state::base_position");
-    buffer.push_back(state.baseOrientation, state.timestamp, "human_state::base_orientation");
+    buffer.push_back(state.basePosition, state.timestamp, logger_utils::BasePositionChannel);
+    buffer.push_back(state.baseOrientation, state.timestamp, logger_utils::BaseOrientationChannel);
     buffer.push_back(
-        state.baseVelocity.value_or(MissingArray6), state.timestamp, "human_state::base_velocity");
-    buffer.push_back(state.jointPositions, state.timestamp, "joints_state::positions");
+        state.baseVelocity.value_or(MissingArray6), state.timestamp, logger_utils::BaseVelocityChannel);
+    buffer.push_back(state.jointPositions, state.timestamp, logger_utils::JointPositionsChannel);
     buffer.push_back(state.jointVelocities
                          ? *state.jointVelocities
                          : std::vector<double>(pImpl->numberOfJoints, NotAvailable),
                      state.timestamp,
-                     "joints_state::velocities");
+                     logger_utils::JointVelocitiesChannel);
 }
 
 bool HumanLoggerObserver::attachAll(const yarp::dev::PolyDriverList& driverList)

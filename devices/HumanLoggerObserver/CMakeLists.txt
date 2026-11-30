@@ -23,6 +23,7 @@ target_link_libraries(HumanLoggerObserver PUBLIC
     YARP::YARP_dev
     YARP::YARP_init
     robometry::robometry
+    HumanLoggerCommon
     IHumanState)
 
 if(MSVC)

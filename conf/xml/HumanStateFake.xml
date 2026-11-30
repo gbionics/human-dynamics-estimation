@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE robot PUBLIC "-//YARP//DTD yarprobotinterface 3.0//EN" "http://www.yarp.it/DTD/yarprobotinterfaceV3.0.dtd">
+<robot name="human-state-fake" build=0 portprefix="">
+
+    <!-- Synthetic human state, to test the pipeline without sensors -->
+    <device type="human_state_fake" name="HumanStateFake">
+        <param extern-name="urdf" name="urdf">humanSubject01_66dof.urdf</param>
+        <param extern-name="period" name="period">0.01</param>
+        <param extern-name="amplitude" name="amplitude">0.3</param>
+        <param extern-name="frequency" name="frequency">0.2</param>
+        <param extern-name="moveBase" name="moveBase">false</param>
+        <!-- Uncomment to test sequence gaps -->
+        <!--param name="dropSnapshotEvery">10</param-->
+    </device>
+
+    <device type="human_state_observer_nws_yarp" name="HumanState_observer_nws_yarp">
+        <param extern-name="outputPort" name="outputPort">/HDE/HumanStateServer/state:o</param>
+        <action phase="startup" level="5" type="attach">
+            <paramlist name="networks">
+                <elem name="HumanStateServerLabel">HumanStateFake</elem>
+            </paramlist>
+        </action>
+        <action phase="shutdown" level="5" type="detach"/>
+    </device>
+
+</robot>
