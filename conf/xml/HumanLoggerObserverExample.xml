@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE robot PUBLIC "-//YARP//DTD yarprobotinterface 3.0//EN" "http://www.yarp.it/DTD/yarprobotinterfaceV3.0.dtd">
+<robot name="robot-name" build=0 portprefix="">
+
+    <!--
+    To publish every snapshot as soon as it is produced, replace human_state_nws_yarp with the
+    event-driven server next to the producer (e.g. in HumanStateProvider.xml):
+
+    <device type="human_state_observer_nws_yarp" name="HumanState_observer_nws_yarp">
+        <param name="outputPort">/HDE/HumanStateServer/state:o</param>
+        <action phase="startup" level="5" type="attach">
+            <paramlist name="networks">
+                <elem name="HumanStateServerLabel">HumanStateProvider</elem>
+            </paramlist>
+        </action>
+        <action phase="shutdown" level="5" type="detach"/>
+    </device>
+    -->
+
+    <device type="human_state_nwc_yarp" name="HumanState_nwc_yarp">
+        <param name="humanStateDataPort">/HDE/HumanStateServer/state:o</param>
+    </device>
+
+    <device type="human_logger_observer" name="HumanLoggerObserver">
+        <param name="experimentName">test_human_logger_observer</param>
+        <!--The directory of the stored path. By default it's the directory where the device is launched -->
+        <!--param name="path">custom/path</param-->
+        <param name="n_samples">100000</param>
+        <param name="save_periodically">true</param>
+        <param name="save_period">120.0</param>
+        <param name="data_threshold">300</param>
+        <param name="auto_save">true</param>
+
+        <action phase="startup" level="5" type="attach">
+            <paramlist name="networks">
+                <elem name="HumanState_nwc_yarp"> HumanState_nwc_yarp </elem>
+            </paramlist>
+        </action>
+        <action phase="shutdown" level="5" type="detach"/>
+    </device>
+
+</robot>

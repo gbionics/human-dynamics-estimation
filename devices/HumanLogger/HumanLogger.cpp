@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
 #include "HumanLogger.h"
+#include "HumanLoggerUtils.h"
 #include <hde/interfaces/IHumanState.h>
 #include <hde/interfaces/IHumanDynamics.h>
 #include <hde/interfaces/IHumanWrench.h>
@@ -119,19 +120,19 @@ void HumanLogger::run()
         if (pImpl->loggerType == LoggerType::MATLAB) {
             pImpl->bufferManager.push_back(pImpl->basePosition,
                                            timeNow,
-                                           "human_state::base_position");
+                                           logger_utils::BasePositionChannel);
             pImpl->bufferManager.push_back(pImpl->baseOrientation,
                                            timeNow,
-                                           "human_state::base_orientation");
+                                           logger_utils::BaseOrientationChannel);
             pImpl->bufferManager.push_back(pImpl->baseVelocity,
                                            timeNow,
-                                           "human_state::base_velocity");
+                                           logger_utils::BaseVelocityChannel);
             pImpl->bufferManager.push_back(pImpl->jointPositions,
                                            timeNow,
-                                           "joints_state::positions");
+                                           logger_utils::JointPositionsChannel);
             pImpl->bufferManager.push_back(pImpl->jointVelocities,
                                            timeNow,
-                                           "joints_state::velocities");
+                                           logger_utils::JointVelocitiesChannel);
         }
     }
 
@@ -237,76 +238,7 @@ bool HumanLogger::impl::loadSettingsFromConfig(yarp::os::Searchable& config)
     checkAndLoadBooleanOption(
         config, "saveBufferManagerConfiguration", settings.saveBufferManagerConfiguration);
 
-    std::string experimentName = "experimentName";
-    if (config.check(experimentName.c_str()) && config.find(experimentName.c_str()).isString()) {
-        bufferConfig.filename = config.find(experimentName.c_str()).asString();
-    }
-    else {
-        yError() << LogPrefix << " missing parameter: " << experimentName;
-        return false;
-    }
-
-    std::string path = "path";
-    if (config.check(path.c_str()) && config.find(path.c_str()).isString()) {
-        bufferConfig.path = config.find(path.c_str()).asString();
-    }
-
-    std::string n_samples = "n_samples";
-    if (config.check(n_samples.c_str()) && config.find(n_samples.c_str()).isInt32()) {
-        bufferConfig.n_samples = config.find(n_samples.c_str()).asInt32();
-    }
-    else {
-        yError() << LogPrefix << " missing parameter: " << n_samples;
-        return false;
-    }
-
-    std::string save_periodically = "save_periodically";
-    if (config.check(save_periodically.c_str()) && config.find(save_periodically.c_str()).isBool()) {
-        bufferConfig.save_periodically = config.find(save_periodically.c_str()).asBool();
-    }
-
-    std::string yarpRobotName = "yarp_robot_name";
-    std::string defaultYarpRobotName = "human-gazebo";
-    if (config.check(yarpRobotName.c_str()) && config.find(yarpRobotName.c_str()).isString()) {
-        bufferConfig.yarp_robot_name = config.find(yarpRobotName.c_str()).asString();
-    }
-    else {
-        bufferConfig.yarp_robot_name = defaultYarpRobotName;
-        yInfo() << LogPrefix << " missing parameter: " << yarpRobotName
-                << " using default value: " << defaultYarpRobotName;
-    }
-
-    if (bufferConfig.save_periodically) {
-        std::string save_period = "save_period";
-        if (config.check(save_period.c_str()) && config.find(save_period.c_str()).isFloat64()) {
-            bufferConfig.save_period = config.find(save_period.c_str()).asFloat64();
-        }
-        else {
-            yError() << LogPrefix << " missing parameter: " << save_period;
-            return false;
-        }
-
-        std::string data_threshold = "data_threshold";
-        if (config.check(data_threshold.c_str()) && config.find(data_threshold.c_str()).isInt32()) {
-            bufferConfig.data_threshold = config.find(data_threshold.c_str()).asInt32();
-        }
-    }
-
-    std::string auto_save = "auto_save";
-    if (config.check(auto_save.c_str()) && config.find(auto_save.c_str()).isBool()) {
-        bufferConfig.auto_save = config.find(auto_save.c_str()).asBool();
-    }
-
-    bufferConfig.mat_file_version = matioCpp::FileVersion::MAT7_3;
-
-    if (!(bufferConfig.auto_save || bufferConfig.save_periodically)) {
-        yError()
-            << LogPrefix
-            << " both auto_save and save_periodically are set to false, nothing will be saved.";
-        return false;
-    }
-
-    return true;
+    return logger_utils::loadBufferConfig(config, bufferConfig, LogPrefix);
 }
 
 void HumanLogger::impl::checkAndLoadBooleanOption(yarp::os::Searchable& config,
@@ -320,17 +252,9 @@ void HumanLogger::impl::checkAndLoadBooleanOption(yarp::os::Searchable& config,
 
 bool HumanLogger::close()
 {
-    if (!pImpl->bufferConfig.auto_save) {
-        pImpl->bufferManager.saveToFile();
-    }
-    bool ok{true};
-    if (pImpl->settings.saveBufferManagerConfiguration) {
-        auto buffConfToSave = pImpl->bufferManager.getBufferConfig();
-        ok = bufferConfigToJson(buffConfToSave,
-                                buffConfToSave.path + "bufferConfig" + buffConfToSave.filename
-                                    + ".json");
-    }
-    return ok;
+    return logger_utils::saveBuffers(pImpl->bufferManager,
+                                     pImpl->bufferConfig.auto_save,
+                                     pImpl->settings.saveBufferManagerConfiguration);
 }
 
 
@@ -342,11 +266,7 @@ bool HumanLogger::impl::configureBufferManager()
         if (loggerType == LoggerType::MATLAB)
         {
             jointNamesState =  iHumanState->getJointNames();
-            ok = ok && bufferManager.addChannel({"human_state::base_position", {3, 1}});
-            ok = ok && bufferManager.addChannel({"human_state::base_orientation", {4, 1}});
-            ok = ok && bufferManager.addChannel({"human_state::base_velocity", {6, 1}});
-            ok = ok && bufferManager.addChannel({"joints_state::positions", {jointNamesState.size(), 1}, jointNamesState});
-            ok = ok && bufferManager.addChannel({"joints_state::velocities", {jointNamesState.size(), 1}, jointNamesState});
+            ok = ok && logger_utils::addHumanStateChannels(bufferManager, jointNamesState);
         }
     }
     if (settings.logHumanDynamics)

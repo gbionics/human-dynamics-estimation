@@ -3,11 +3,13 @@
 
 #include "HumanState_nws_yarp.h"
 #include <hde/interfaces/IHumanState.h>
+#include <hde/yarp_utils/HumanStateYarpUtils.h>
 #include <trintrin/msgs/HumanState.h>
 
 #include <yarp/os/BufferedPort.h>
 #include <yarp/os/LogStream.h>
-#include <yarp/sig/Vector.h>
+#include <yarp/os/Stamp.h>
+#include <yarp/os/Time.h>
 
 const std::string DeviceName = "HumanState_nws_yarp";
 const std::string LogPrefix = DeviceName + " :";
@@ -21,16 +23,7 @@ public:
     hde::interfaces::IHumanState* iHumanState = nullptr;
     yarp::os::BufferedPort<trintrin::msgs::HumanState> outputPort;
 
-    // buffer variables
-    std::array<double, 3> CoMPositionInterface;
-    std::array<double, 3> CoMVelocityInterface;
-    std::array<double, 3> basePositionInterface;
-    std::array<double, 4> baseOrientationInterface;
-    std::array<double, 6> baseVelocity;
-    std::vector<double> jointPositionsInterface;
-    std::vector<double> jointVelocitiesInterface;
-    std::vector<std::string> jointNames;
-    std::string baseName;
+    std::size_t sequenceNumber = 0;
 };
 
 HumanState_nws_yarp::HumanState_nws_yarp()
@@ -89,68 +82,13 @@ bool HumanState_nws_yarp::close()
 
 void HumanState_nws_yarp::run()
 {
+    hde::HumanState state =
+        hde::yarp_utils::readHumanState(*pImpl->iHumanState, yarp::os::Time::now());
+    state.sequenceNumber = ++pImpl->sequenceNumber;
 
-    // Get data from the interface
-    pImpl->CoMPositionInterface = pImpl->iHumanState->getCoMPosition();
-    pImpl->CoMVelocityInterface = pImpl->iHumanState->getCoMVelocity();
-    pImpl->basePositionInterface = pImpl->iHumanState->getBasePosition();
-    pImpl->baseOrientationInterface = pImpl->iHumanState->getBaseOrientation();
-    pImpl->baseVelocity = pImpl->iHumanState->getBaseVelocity();
-    pImpl->jointPositionsInterface = pImpl->iHumanState->getJointPositions();
-    pImpl->jointVelocitiesInterface = pImpl->iHumanState->getJointVelocities();
-    pImpl->jointNames = pImpl->iHumanState->getJointNames();
-    pImpl->baseName = pImpl->iHumanState->getBaseName();
-
-    // Prepare the message
-    trintrin::msgs::HumanState& humanStateData = pImpl->outputPort.prepare();
-
-    // Convert the COM position
-    humanStateData.CoMPositionWRTGlobal = {
-        pImpl->CoMPositionInterface[0], pImpl->CoMPositionInterface[1], pImpl->CoMPositionInterface[2]};
-
-    // Convert the COM velocity
-    humanStateData.CoMVelocityWRTGlobal = {
-        pImpl->CoMVelocityInterface[0], pImpl->CoMVelocityInterface[1], pImpl->CoMVelocityInterface[2]};
-
-    // Convert the base position
-    humanStateData.baseOriginWRTGlobal = {
-        pImpl->basePositionInterface[0], pImpl->basePositionInterface[1], pImpl->basePositionInterface[2]};
-
-    // Convert the base orientation
-    humanStateData.baseOrientationWRTGlobal = {
-        pImpl->baseOrientationInterface[0], {pImpl->baseOrientationInterface[1], pImpl->baseOrientationInterface[2], pImpl->baseOrientationInterface[3]}};
-
-    // Convert the base velocity
-    humanStateData.baseVelocityWRTGlobal.resize(6);
-    humanStateData.baseVelocityWRTGlobal[0] = pImpl->baseVelocity[0];
-    humanStateData.baseVelocityWRTGlobal[1] = pImpl->baseVelocity[1];
-    humanStateData.baseVelocityWRTGlobal[2] = pImpl->baseVelocity[2];
-    humanStateData.baseVelocityWRTGlobal[3] = pImpl->baseVelocity[3];
-    humanStateData.baseVelocityWRTGlobal[4] = pImpl->baseVelocity[4];
-    humanStateData.baseVelocityWRTGlobal[5] = pImpl->baseVelocity[5];
-
-    // Convert the joint names
-    humanStateData.jointNames.resize(pImpl->jointPositionsInterface.size());
-    for (unsigned i = 0; i < pImpl->jointPositionsInterface.size(); ++i) {
-        humanStateData.jointNames[i] = pImpl->jointNames[i];
-    }
-
-    // Convert the joint positions
-    humanStateData.positions.resize(pImpl->jointPositionsInterface.size());
-    for (unsigned i = 0; i < pImpl->jointPositionsInterface.size(); ++i) {
-        humanStateData.positions[i] = pImpl->jointPositionsInterface[i];
-    }
-
-    // Convert the joint velocities
-    humanStateData.velocities.resize(pImpl->jointVelocitiesInterface.size());
-    for (unsigned i = 0; i < pImpl->jointVelocitiesInterface.size(); ++i) {
-        humanStateData.velocities[i] = pImpl->jointVelocitiesInterface[i];
-    }
-
-    // Store the name of the base link
-    humanStateData.baseName = pImpl->baseName;
-
-    // Send the data
+    yarp::os::Stamp stamp;
+    hde::yarp_utils::toMessage(state, pImpl->outputPort.prepare(), stamp);
+    pImpl->outputPort.setEnvelope(stamp);
     pImpl->outputPort.write(/*forceStrict=*/true);
 }
 

@@ -5,6 +5,7 @@
 #define HDE_DEVICES_HUMANSTATEPROVIDER
 
 #include <hde/interfaces/IHumanState.h>
+#include <hde/interfaces/IHumanStateObservable.h>
 #include <hde/interfaces/IWearableTargets.h>
 #include <yarp/dev/DeviceDriver.h>
 #include <yarp/dev/IMultipleWrapper.h>
@@ -23,6 +24,7 @@ class hde::devices::HumanStateProvider final
     , public yarp::dev::IMultipleWrapper
     , private yarp::os::PeriodicThread
     , public hde::interfaces::IHumanState
+    , public hde::interfaces::IHumanStateObservable
     , public hde::interfaces::IWearableTargets
 {
 private:
@@ -56,6 +58,10 @@ public:
     std::array<double, 6> getBaseVelocity() const override;
     std::array<double, 3> getCoMPosition() const override;
     std::array<double, 3> getCoMVelocity() const override;
+
+    // IHumanStateObservable
+    bool registerHumanStateObserver(hde::interfaces::IHumanStateObserver& observer) override;
+    bool unregisterHumanStateObserver(hde::interfaces::IHumanStateObserver& observer) override;
 
     // IWearableTargets
     std::vector<hde::TargetName> getAllTargetsName() const override;
