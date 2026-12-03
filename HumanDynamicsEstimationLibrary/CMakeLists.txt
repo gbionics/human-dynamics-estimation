@@ -5,5 +5,6 @@
 include(AddComponent)
 
 add_subdirectory(event_utils)
+add_subdirectory(wearable_utils)
 add_subdirectory(algorithms)
 add_subdirectory(utils)
