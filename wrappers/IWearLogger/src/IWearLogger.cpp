@@ -4,6 +4,8 @@
 #include "IWearLogger.h"
 #include "Wearable/IWear/IWear.h"
 
+#include <hde/wearable_utils/WearableLogging.h>
+
 #include <algorithm>
 #include <functional>
 #include <mutex>
@@ -85,67 +87,6 @@ public:
         for (const auto& e : sensorData) {
             b.push_back(e);
         }
-    }
-
-    inline std::vector<std::string> split(const std::string& s, const std::string& delimiter)
-    {
-        std::size_t pos_start = 0, pos_end, delim_len = delimiter.length();
-        std::string token;
-        std::vector<std::string> res;
-
-        while ((pos_end = s.find(delimiter, pos_start)) != std::string::npos) {
-            token = s.substr(pos_start, pos_end - pos_start);
-            pos_start = pos_end + delim_len;
-            res.push_back(token);
-        }
-
-        res.push_back(s.substr(pos_start));
-        return res;
-    }
-
-    inline std::string getValidName(const std::string& sensorName, const char& c)
-    {
-        std::string name{sensorName};
-
-        // Replace special characters with desired char c
-        std::replace(name.begin(), name.end(), '#', c);
-        std::replace(name.begin(), name.end(), '@', c);
-        std::replace(name.begin(), name.end(), '/', c);
-        std::replace(name.begin(), name.end(), '(', c);
-        std::replace(name.begin(), name.end(), ')', c);
-
-        auto vecStr = split(name, wearable::Separator);
-
-        std::string validName;
-        for (auto& str : vecStr) {
-            if (validName.empty()) {
-                validName = str;
-            }
-            else {
-                validName = validName + c + str;
-            }
-        }
-
-        return validName;
-    }
-
-    inline std::string convertSensorNameToValidMatlabVarName(const std::string& sensorName)
-    {
-        return getValidName(sensorName, '_');
-    }
-
-    inline std::string convertSensorNameToValidYarpPortName(const std::string& sensorName)
-    {
-        return ('/' + getValidName(sensorName, '/'));
-    }
-
-    inline void
-    prefixVecWithSensorStatus(const std::shared_ptr<const wearable::sensor::ISensor>& sensor,
-                              std::vector<double>& saveVar)
-    {
-        // prefix sensor status
-        auto it = saveVar.begin();
-        saveVar.insert(it, static_cast<double>(sensor->getSensorStatus()));
     }
 
     bool firstRun = true;
@@ -269,8 +210,8 @@ void IWearLogger::run()
             }
             else {
 
-                std::vector<double> saveVar{vector3.begin(), vector3.end()};
-                pImpl->prefixVecWithSensorStatus(sensor, saveVar);
+                const auto saveVar =
+                    wearable::logging::packWithStatus(sensor->getSensorStatus(), vector3);
 
                 if (pImpl->loggerType == LoggerType::MATLAB
                     || pImpl->loggerType == LoggerType::MATLAB_YARP) {
@@ -301,10 +242,8 @@ void IWearLogger::run()
                            << "sensor status is " << static_cast<int>(sensor->getSensorStatus());
             }
             else {
-                std::vector<double> saveVar;
-                saveVar.emplace_back(value);
-                saveVar.emplace_back(normalization);
-                pImpl->prefixVecWithSensorStatus(sensor, saveVar);
+                const auto saveVar =
+                    wearable::logging::packWithStatus(sensor->getSensorStatus(), wearable::EmgValue{value, normalization});
 
                 if (pImpl->loggerType == LoggerType::MATLAB
                     || pImpl->loggerType == LoggerType::MATLAB_YARP) {
@@ -334,8 +273,8 @@ void IWearLogger::run()
                            << "sensor status is ";
             }
             else {
-                std::vector<double> saveVar{vector3.begin(), vector3.end()};
-                pImpl->prefixVecWithSensorStatus(sensor, saveVar);
+                const auto saveVar =
+                    wearable::logging::packWithStatus(sensor->getSensorStatus(), vector3);
                 if (pImpl->loggerType == LoggerType::MATLAB
                     || pImpl->loggerType == LoggerType::MATLAB_YARP) {
                     const auto& channelName =
@@ -364,8 +303,8 @@ void IWearLogger::run()
                            << "sensor status is " << static_cast<int>(sensor->getSensorStatus());
             }
             else {
-                std::vector<double> saveVar{vector6.begin(), vector6.end()};
-                pImpl->prefixVecWithSensorStatus(sensor, saveVar);
+                const auto saveVar =
+                    wearable::logging::packWithStatus(sensor->getSensorStatus(), vector6);
 
                 if (pImpl->loggerType == LoggerType::MATLAB
                     || pImpl->loggerType == LoggerType::MATLAB_YARP) {
@@ -395,8 +334,8 @@ void IWearLogger::run()
                            << "sensor status is " << static_cast<int>(sensor->getSensorStatus());
             }
             else {
-                std::vector<double> saveVar{vector3.begin(), vector3.end()};
-                pImpl->prefixVecWithSensorStatus(sensor, saveVar);
+                const auto saveVar =
+                    wearable::logging::packWithStatus(sensor->getSensorStatus(), vector3);
 
                 if (pImpl->loggerType == LoggerType::MATLAB
                     || pImpl->loggerType == LoggerType::MATLAB_YARP) {
@@ -426,8 +365,8 @@ void IWearLogger::run()
                            << "sensor status is " << static_cast<int>(sensor->getSensorStatus());
             }
             else {
-                std::vector<double> saveVar{vector3.begin(), vector3.end()};
-                pImpl->prefixVecWithSensorStatus(sensor, saveVar);
+                const auto saveVar =
+                    wearable::logging::packWithStatus(sensor->getSensorStatus(), vector3);
 
                 if (pImpl->loggerType == LoggerType::MATLAB
                     || pImpl->loggerType == LoggerType::MATLAB_YARP) {
@@ -457,8 +396,8 @@ void IWearLogger::run()
                            << "sensor status is " << static_cast<int>(sensor->getSensorStatus());
             }
             else {
-                std::vector<double> saveVar{vector3.begin(), vector3.end()};
-                pImpl->prefixVecWithSensorStatus(sensor, saveVar);
+                const auto saveVar =
+                    wearable::logging::packWithStatus(sensor->getSensorStatus(), vector3);
 
                 if (pImpl->loggerType == LoggerType::MATLAB
                     || pImpl->loggerType == LoggerType::MATLAB_YARP) {
@@ -488,8 +427,8 @@ void IWearLogger::run()
                            << "sensor status is " << static_cast<int>(sensor->getSensorStatus());
             }
             else {
-                std::vector<double> saveVar{quaternion.begin(), quaternion.end()};
-                pImpl->prefixVecWithSensorStatus(sensor, saveVar);
+                const auto saveVar =
+                    wearable::logging::packWithStatus(sensor->getSensorStatus(), quaternion);
 
                 if (pImpl->loggerType == LoggerType::MATLAB
                     || pImpl->loggerType == LoggerType::MATLAB_YARP) {
@@ -520,10 +459,8 @@ void IWearLogger::run()
                            << "sensor status is " << static_cast<int>(sensor->getSensorStatus());
             }
             else {
-                std::vector<double> saveVar;
-                std::copy(vector3.begin(), vector3.end(), std::back_inserter(saveVar));
-                std::copy(quaternion.begin(), quaternion.end(), std::back_inserter(saveVar));
-                pImpl->prefixVecWithSensorStatus(sensor, saveVar);
+                const auto saveVar =
+                    wearable::logging::packWithStatus(sensor->getSensorStatus(), wearable::PoseValue{quaternion, vector3});
 
                 if (pImpl->loggerType == LoggerType::MATLAB
                     || pImpl->loggerType == LoggerType::MATLAB_YARP) {
@@ -553,8 +490,8 @@ void IWearLogger::run()
                            << "sensor status is " << static_cast<int>(sensor->getSensorStatus());
             }
             else {
-                std::vector<double> saveVar{vector3.begin(), vector3.end()};
-                pImpl->prefixVecWithSensorStatus(sensor, saveVar);
+                const auto saveVar =
+                    wearable::logging::packWithStatus(sensor->getSensorStatus(), vector3);
 
                 if (pImpl->loggerType == LoggerType::MATLAB
                     || pImpl->loggerType == LoggerType::MATLAB_YARP) {
@@ -584,9 +521,8 @@ void IWearLogger::run()
                            << "sensor status is " << static_cast<int>(sensor->getSensorStatus());
             }
             else {
-                std::vector<double> saveVar;
-                saveVar.emplace_back(value);
-                pImpl->prefixVecWithSensorStatus(sensor, saveVar);
+                const auto saveVar =
+                    wearable::logging::packWithStatus(sensor->getSensorStatus(), value);
 
                 if (pImpl->loggerType == LoggerType::MATLAB
                     || pImpl->loggerType == LoggerType::MATLAB_YARP) {
@@ -616,8 +552,8 @@ void IWearLogger::run()
                            << "sensor status is " << static_cast<int>(sensor->getSensorStatus());
             }
             else {
-                std::vector<double> saveVar{vector3.begin(), vector3.end()};
-                pImpl->prefixVecWithSensorStatus(sensor, saveVar);
+                const auto saveVar =
+                    wearable::logging::packWithStatus(sensor->getSensorStatus(), vector3);
 
                 if (pImpl->loggerType == LoggerType::MATLAB
                     || pImpl->loggerType == LoggerType::MATLAB_YARP) {
@@ -654,14 +590,8 @@ void IWearLogger::run()
                            << "sensor status is " << static_cast<int>(sensor->getSensorStatus());
             }
             else {
-                std::vector<double> saveVar;
-                std::copy(position.begin(), position.end(), std::back_inserter(saveVar));
-                std::copy(orientation.begin(), orientation.end(), std::back_inserter(saveVar));
-                std::copy(linearVel.begin(), linearVel.end(), std::back_inserter(saveVar));
-                std::copy(angularVel.begin(), angularVel.end(), std::back_inserter(saveVar));
-                std::copy(linearAcc.begin(), linearAcc.end(), std::back_inserter(saveVar));
-                std::copy(angularAcc.begin(), angularAcc.end(), std::back_inserter(saveVar));
-                pImpl->prefixVecWithSensorStatus(sensor, saveVar);
+                const auto saveVar =
+                    wearable::logging::packWithStatus(sensor->getSensorStatus(), wearable::VirtualLinkKinValue{position, orientation, linearVel, angularVel, linearAcc, angularAcc});
 
                 if (pImpl->loggerType == LoggerType::MATLAB
                     || pImpl->loggerType == LoggerType::MATLAB_YARP) {
@@ -695,11 +625,8 @@ void IWearLogger::run()
                 return;
             }
             else {
-                std::vector<double> saveVar;
-                saveVar.emplace_back(jointPos);
-                saveVar.emplace_back(jointVel);
-                saveVar.emplace_back(jointAcc);
-                pImpl->prefixVecWithSensorStatus(sensor, saveVar);
+                const auto saveVar =
+                    wearable::logging::packWithStatus(sensor->getSensorStatus(), wearable::VirtualJointKinValue{jointPos, jointVel, jointAcc});
 
                 if (pImpl->loggerType == LoggerType::MATLAB
                     || pImpl->loggerType == LoggerType::MATLAB_YARP) {
@@ -732,11 +659,8 @@ void IWearLogger::run()
                            << "sensor status is " << static_cast<int>(sensor->getSensorStatus());
             }
             else {
-                std::vector<double> saveVar;
-                std::copy(jointAngles.begin(), jointAngles.end(), std::back_inserter(saveVar));
-                std::copy(jointVel.begin(), jointVel.end(), std::back_inserter(saveVar));
-                std::copy(jointAcc.begin(), jointAcc.end(), std::back_inserter(saveVar));
-                pImpl->prefixVecWithSensorStatus(sensor, saveVar);
+                const auto saveVar =
+                    wearable::logging::packWithStatus(sensor->getSensorStatus(), wearable::VirtualSphericalJointKinValue{jointAngles, jointVel, jointAcc});
 
                 if (pImpl->loggerType == LoggerType::MATLAB
                     || pImpl->loggerType == LoggerType::MATLAB_YARP) {
@@ -768,8 +692,8 @@ void IWearLogger::run()
             }
             else
             {
-                std::vector<double> saveVar{pressureVector.begin(), pressureVector.end()};
-                pImpl->prefixVecWithSensorStatus(sensor, saveVar);
+                const auto saveVar =
+                    wearable::logging::packWithStatus(sensor->getSensorStatus(), pressureVector);
 
                 if (pImpl->loggerType == LoggerType::MATLAB
                     || pImpl->loggerType == LoggerType::MATLAB_YARP) {
@@ -1024,7 +948,7 @@ bool IWearLogger::attach(yarp::dev::PolyDriver* poly)
 bool IWearLogger::impl::configureMatlabBufferManager(const std::string& sensorName,
                                                      const size_t& channelSize)
 {
-    MatlabChannelName channelName = convertSensorNameToValidMatlabVarName(sensorName);
+    MatlabChannelName channelName = wearable::logging::toMatlabChannelName(sensorName);
     wearable2MatlabNameLookup[sensorName] = channelName;
 
     bool ok = bufferManager.addChannel({channelName, {channelSize, 1}});
@@ -1039,7 +963,7 @@ bool IWearLogger::impl::configureMatlabBufferManager(const std::string& sensorNa
 
 bool IWearLogger::impl::configureYarpBufferManager(const std::string& sensorName)
 {
-    auto portName = convertSensorNameToValidYarpPortName(sensorName);
+    auto portName = wearable::logging::toYarpPortName(sensorName);
 
     auto port = std::make_unique<YarpBufferedPort>();
 
