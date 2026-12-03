@@ -19,6 +19,10 @@ target_include_directories(IWearWrapper PRIVATE
 target_link_libraries(IWearWrapper PUBLIC
     IWear trintrin::msgs YARP::YARP_dev)
 
+target_link_libraries(IWearWrapper PRIVATE
+    HumanDynamicsEstimation::wearable_utils
+    HumanDynamicsEstimation::wearable_yarp_utils)
+
 yarp_install(
     TARGETS IWearWrapper
     COMPONENT runtime

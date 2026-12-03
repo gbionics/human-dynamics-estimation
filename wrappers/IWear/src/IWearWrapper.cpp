@@ -3,7 +3,11 @@
 
 #include "IWearWrapper.h"
 #include "Wearable/IWear/IWear.h"
+#include "Wearable/IWear/IWearObservable.h"
 #include "trintrin/msgs/WearableData.h"
+
+#include <hde/wearable_utils/WearableFrameConsumer.h>
+#include <hde/yarp_utils/WearableYarpUtils.h>
 
 #include <yarp/dev/IPreciselyTimed.h>
 #include <yarp/os/BufferedPort.h>
@@ -16,12 +20,38 @@ constexpr double DefaultPeriod = 0.01;
 using namespace wearable;
 using namespace wearable::wrappers;
 
+namespace {
+    enum class InputMode
+    {
+        Auto,
+        Observer,
+        Polling
+    };
+} // namespace
+
 class IWearWrapper::impl
 {
 public:
     yarp::os::BufferedPort<trintrin::msgs::WearableData> dataPort;
 
     std::string dataPortName;
+
+    InputMode inputMode = InputMode::Auto;
+    bool periodConfigured = false;
+    std::string producerName;
+    hde::event_utils::DeliveryConfig deliveryConfig;
+
+    // Observer mode
+    std::unique_ptr<hde::yarp_utils::WearableMessageEncoder> encoder;
+    std::unique_ptr<wearable::WearableFrameConsumer> consumer;
+
+    void publish(const wearable::WearableFrame& frame)
+    {
+        yarp::os::Stamp stamp;
+        encoder->encode(frame, dataPort.prepare(), stamp);
+        dataPort.setEnvelope(stamp);
+        dataPort.write();
+    }
 
     bool firstRun = true;
     size_t waitingFirstReadCounter = 1;
@@ -454,13 +484,36 @@ bool IWearWrapper::open(yarp::os::Searchable& config)
     pImpl->dataPortName = config.find("dataPortName").asString();
 
     const double period = config.check("period", yarp::os::Value(DefaultPeriod)).asFloat64();
+    pImpl->periodConfigured = config.check("period");
     setPeriod(period);
+
+    const std::string inputMode =
+        config.check("inputMode", yarp::os::Value(std::string("auto"))).asString();
+    if (inputMode == "auto") {
+        pImpl->inputMode = InputMode::Auto;
+    }
+    else if (inputMode == "observer") {
+        pImpl->inputMode = InputMode::Observer;
+    }
+    else if (inputMode == "polling") {
+        pImpl->inputMode = InputMode::Polling;
+    }
+    else {
+        yError() << logPrefix << "inputMode must be one of \"auto\", \"observer\" or \"polling\"";
+        return false;
+    }
+
+    pImpl->producerName = config.check("producerName", yarp::os::Value(std::string())).asString();
+    if (!hde::yarp_utils::parseDeliveryConfig(config, pImpl->deliveryConfig, logPrefix)) {
+        return false;
+    }
 
     return true;
 }
 
 bool IWearWrapper::close()
 {
+    detach();
     pImpl->dataPort.close();
     return true;
 }
@@ -476,16 +529,66 @@ bool IWearWrapper::attach(yarp::dev::PolyDriver* poly)
         return false;
     }
 
-    if (pImpl->iWear || !poly->view(pImpl->iWear) || !pImpl->iWear) {
+    if (pImpl->iWear || pImpl->consumer) {
+        yError() << logPrefix << "A PolyDriver is already attached.";
+        return false;
+    }
+
+    wearable::IWearObservable* observable = nullptr;
+    if (pImpl->inputMode != InputMode::Polling && !(poly->view(observable) && observable)) {
+        observable = nullptr;
+    }
+
+    if (pImpl->inputMode == InputMode::Observer && !observable) {
+        yError() << logPrefix
+                 << "inputMode is observer but the PolyDriver does not implement IWearObservable.";
+        return false;
+    }
+
+    if (observable) {
+        std::string producerName = pImpl->producerName;
+        wearable::IWear* iWear = nullptr;
+        if (producerName.empty() && poly->view(iWear) && iWear) {
+            producerName = iWear->getWearableName();
+        }
+
+        pImpl->dataPort.open(pImpl->dataPortName);
+        pImpl->encoder = std::make_unique<hde::yarp_utils::WearableMessageEncoder>(
+            observable->getWearableMetadata(), producerName);
+        pImpl->consumer = std::make_unique<wearable::WearableFrameConsumer>(
+            [this](const wearable::WearableFrame& frame) { pImpl->publish(frame); },
+            pImpl->deliveryConfig);
+        if (pImpl->consumer->start(*observable) != wearable::RegistrationResult::Registered) {
+            yError() << logPrefix << "Failed to register to the IWearObservable interface.";
+            pImpl->consumer.reset();
+            pImpl->encoder.reset();
+            return false;
+        }
+
+        yInfo() << logPrefix << "Input mode: observer, publishing every frame of the device.";
+        if (pImpl->periodConfigured) {
+            yWarning() << logPrefix
+                       << "The period option is ignored in observer mode, the publishing rate is "
+                          "the producer rate.";
+        }
+        return true;
+    }
+
+    if (!poly->view(pImpl->iWear) || !pImpl->iWear) {
+        pImpl->iWear = nullptr;
         yError() << logPrefix << "Failed to view the IWear interface from the PolyDriver.";
         return false;
     }
 
     if (pImpl->iPreciselyTimed || !poly->view(pImpl->iPreciselyTimed) || !pImpl->iPreciselyTimed) {
+        pImpl->iWear = nullptr;
+        pImpl->iPreciselyTimed = nullptr;
         yError() << logPrefix
                  << "Failed to view the IPreciselyTimed interface from the PolyDriver.";
         return false;
     }
+
+    yInfo() << logPrefix << "Input mode: polling, every" << getPeriod() << "s.";
 
     // Open the port for streaming data
     pImpl->dataPort.open(pImpl->dataPortName);
@@ -507,6 +610,12 @@ void IWearWrapper::threadRelease()
 
 bool IWearWrapper::detach()
 {
+    if (pImpl->consumer) {
+        pImpl->consumer->stop();
+        pImpl->consumer.reset();
+        pImpl->encoder.reset();
+    }
+
     while (isRunning()) {
         stop();
     }
