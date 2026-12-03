@@ -6,7 +6,7 @@ produced. Each sensor sample carries its status and its own timestamp and sequen
 consumers can tell valid, stale and missing data apart.
 
 ```
-producer (IWearObservable) ──▶ iwear_observer_nws_yarp ══▶ iwear_observer_nwc_yarp ──▶ consumers
+producer (IWearObservable) ──▶ iwear_wrapper ══▶ iwear_observer_nwc_yarp ──▶ consumers
                                                                 │
 local devices ──▶ iwear_observer_remapper ◀─────────────────────┘
 ```
@@ -15,7 +15,7 @@ local devices ──▶ iwear_observer_remapper ◀─────────�
 |---|---|
 | `fake_iwear` | Synthetic data with configurable sensors and rates, for tests |
 | `iframetransform_to_iwear_observable` | Frame transforms as observable pose sensors |
-| `iwear_observer_nws_yarp` | Publishes the frames of an observable device |
+| `iwear_wrapper` | Publishes the frames of an observable device (`inputMode` `auto`, the default, or `observer`); otherwise polls `IWear` as before |
 | `iwear_observer_nwc_yarp` | Receives the frames of one server |
 | `iwear_observer_remapper` | Merges several devices (observable or classic `IWear`), also exposes `IWear` |
 | `iwear_logger_observer` | Logs every sample once, with its timestamp and sequence number |
@@ -26,11 +26,11 @@ The parameters of each device are documented in its header.
 
 With a [`yarpserver`](https://www.yarp.it/yarpserver.html) running:
 ```
-yarprobotinterface --config FakeIWear_observer_nws.xml
+yarprobotinterface --config FakeIWear_wrapper.xml
 wearable-monitor --dataPort /FakeIWear/frames:o
 ```
 The parameters of the example files can be overridden from the command line, e.g.
-`yarprobotinterface --config FakeIWear_observer_nws.xml --outputPort /MyFake/frames:o`.
+`yarprobotinterface --config FakeIWear_wrapper.xml --dataPortName /MyFake/frames:o`.
 
 `wearable-monitor` prints, once per second and per sensor type, the received frames, the updates,
 the sequence gaps and the sensors that are not `Ok`. `IWear_observer_nwc_logger.xml` logs the same

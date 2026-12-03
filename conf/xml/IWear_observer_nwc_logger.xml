@@ -2,7 +2,7 @@
 <!DOCTYPE robot PUBLIC "-//YARP//DTD yarprobotinterface 3.0//EN" "http://www.yarp.it/DTD/yarprobotinterfaceV3.0.dtd">
 <robot name="IWearObserverLogger" build=0 portprefix="">
 
-    <!-- Receives the frames of FakeIWear_observer_nws.xml and logs them -->
+    <!-- Receives the frames of FakeIWear_wrapper.xml and logs them -->
     <device type="iwear_observer_nwc_yarp" name="IWear_observer_nwc_yarp">
         <param name="dataPort" extern-name="dataPort">/FakeIWear/frames:o</param>
         <param name="startupTimeout" extern-name="startupTimeout">10.0</param>

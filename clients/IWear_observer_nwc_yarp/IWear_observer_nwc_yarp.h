@@ -16,7 +16,7 @@ namespace wearable::clients {
 } // namespace wearable::clients
 
 /**
- * @brief Network wrapper client that receives the frames published by IWear_observer_nws_yarp.
+ * @brief Network wrapper client that receives the frames published by iwear_wrapper.
  *
  * The sensors are learnt from the first received message: open() fails if no message is received
  * within startupTimeout. Later messages with different sensors are ignored. Every received frame is

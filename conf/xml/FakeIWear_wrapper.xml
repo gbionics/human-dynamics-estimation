@@ -2,15 +2,16 @@
 <!DOCTYPE robot PUBLIC "-//YARP//DTD yarprobotinterface 3.0//EN" "http://www.yarp.it/DTD/yarprobotinterfaceV3.0.dtd">
 <robot name="FakeIWear" build=0 portprefix="">
 
-    <!-- Synthetic wearable data, published with the event-driven server -->
+    <!-- Synthetic wearable data, published by iwear_wrapper as soon as it is produced -->
     <device type="fake_iwear" name="FakeIWear">
         <param name="wearableName" extern-name="wearableName">Fake</param>
         <param name="sensors" extern-name="sensors">((Pelvis VirtualLinkKinSensor 100) (LeftHand VirtualLinkKinSensor 100) (Head OrientationSensor 50) (LeftFoot ForceTorque6DSensor 200) (Torso TemperatureSensor 1))</param>
         <param name="dropSampleEvery" extern-name="dropSampleEvery">0</param>
     </device>
 
-    <device type="iwear_observer_nws_yarp" name="IWear_observer_nws_yarp">
-        <param name="outputPort" extern-name="outputPort">/FakeIWear/frames:o</param>
+    <device type="iwear_wrapper" name="IWearWrapper">
+        <param name="dataPortName" extern-name="dataPortName">/FakeIWear/frames:o</param>
+        <param name="inputMode" extern-name="inputMode">observer</param>
         <action phase="startup" level="5" type="attach">
             <paramlist name="networks">
                 <elem name="FakeIWear">FakeIWear</elem>

@@ -25,8 +25,9 @@
         <action phase="shutdown" level="10" type="detach"/>
     </device>
 
-    <device type="iwear_observer_nws_yarp" name="IWear_observer_nws_yarp">
-        <param name="outputPort" extern-name="outputPort">/Merged/frames:o</param>
+    <device type="iwear_wrapper" name="IWearWrapper">
+        <param name="dataPortName" extern-name="dataPortName">/Merged/frames:o</param>
+        <param name="inputMode" extern-name="inputMode">observer</param>
         <action phase="startup" level="10" type="attach">
             <paramlist name="networks">
                 <elem name="Merged">IWearObserverRemapper</elem>
