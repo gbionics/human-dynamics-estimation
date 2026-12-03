@@ -4,5 +4,6 @@
 # Include AddComponent cmake module
 include(AddComponent)
 
+add_subdirectory(event_utils)
 add_subdirectory(algorithms)
 add_subdirectory(utils)
