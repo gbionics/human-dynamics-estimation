@@ -21,6 +21,8 @@ target_include_directories(IWearLogger PRIVATE
 target_link_libraries(IWearLogger PUBLIC
     IWear trintrin::msgs YARP::YARP_dev YARP::YARP_init robometry::robometry)
 
+target_link_libraries(IWearLogger PRIVATE HumanDynamicsEstimation::wearable_utils)
+
 yarp_install(
     TARGETS IWearLogger
     COMPONENT runtime

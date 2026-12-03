@@ -8,6 +8,7 @@ add_subdirectory(IXsensMVNControl)
 
 if(ENABLE_Logger)
     add_subdirectory(IWearLogger)
+    add_subdirectory(IWearLoggerObserver)
 endif()
 
 

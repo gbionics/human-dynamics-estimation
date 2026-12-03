@@ -8,3 +8,5 @@ endif()
 if(HUMANSTATEPROVIDER_ENABLE_VISUALIZER)
     add_subdirectory(HumanStateVisualizer)
 endif()
+
+add_subdirectory(WearableMonitor)
