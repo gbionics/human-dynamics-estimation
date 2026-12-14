@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE robot PUBLIC "-//YARP//DTD yarprobotinterface 3.0//EN" "http://www.yarp.it/DTD/yarprobotinterfaceV3.0.dtd">
+<robot name="IWearObserverLogger" build=0 portprefix="">
+
+    <!-- Receives the frames of FakeIWear_wrapper.xml and logs them -->
+    <device type="iwear_observer_nwc_yarp" name="IWear_observer_nwc_yarp">
+        <param name="dataPort" extern-name="dataPort">/FakeIWear/frames:o</param>
+        <param name="startupTimeout" extern-name="startupTimeout">10.0</param>
+    </device>
+
+    <device type="iwear_logger_observer" name="IWearLoggerObserver">
+        <param name="experimentName" extern-name="experimentName">test_iwear_logger_observer</param>
+        <param name="n_samples" extern-name="n_samples">100000</param>
+        <param name="save_periodically" extern-name="save_periodically">true</param>
+        <param name="save_period" extern-name="save_period">120.0</param>
+        <param name="data_threshold" extern-name="data_threshold">300</param>
+        <param name="auto_save" extern-name="auto_save">true</param>
+        <action phase="startup" level="5" type="attach">
+            <paramlist name="networks">
+                <elem name="IWear_observer_nwc_yarp">IWear_observer_nwc_yarp</elem>
+            </paramlist>
+        </action>
+        <action phase="shutdown" level="5" type="detach"/>
+    </device>
+
+</robot>

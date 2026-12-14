@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE robot PUBLIC "-//YARP//DTD yarprobotinterface 3.0//EN" "http://www.yarp.it/DTD/yarprobotinterfaceV3.0.dtd">
+<robot name="IWearObserverRemapper" build=0 portprefix="">
+
+    <!-- Merges a network source and a local producer, and publishes the merged frames.
+         Renaming the local wearable to Fake makes the merge fail with a name clash. -->
+    <device type="iwear_observer_nwc_yarp" name="IWear_observer_nwc_yarp">
+        <param name="dataPort" extern-name="remoteDataPort">/FakeIWear/frames:o</param>
+    </device>
+
+    <device type="fake_iwear" name="LocalFakeIWear">
+        <param name="wearableName" extern-name="localWearableName">LocalFake</param>
+        <param name="sensors" extern-name="localSensors">((RightHand VirtualLinkKinSensor 60) (Chest Accelerometer 120))</param>
+    </device>
+
+    <device type="iwear_observer_remapper" name="IWearObserverRemapper">
+        <param name="wearableName" extern-name="mergedWearableName">Merged</param>
+        <param name="startupTimeout" extern-name="startupTimeout">10.0</param>
+        <action phase="startup" level="5" type="attach">
+            <paramlist name="networks">
+                <elem name="Remote">IWear_observer_nwc_yarp</elem>
+                <elem name="Local">LocalFakeIWear</elem>
+            </paramlist>
+        </action>
+        <action phase="shutdown" level="10" type="detach"/>
+    </device>
+
+    <device type="iwear_wrapper" name="IWearWrapper">
+        <param name="dataPortName" extern-name="dataPortName">/Merged/frames:o</param>
+        <param name="inputMode" extern-name="inputMode">observer</param>
+        <action phase="startup" level="10" type="attach">
+            <paramlist name="networks">
+                <elem name="Merged">IWearObserverRemapper</elem>
+            </paramlist>
+        </action>
+        <action phase="shutdown" level="5" type="detach"/>
+    </device>
+
+</robot>

@@ -6,6 +6,8 @@ find_package(iDynTree)
 add_subdirectory(IWearRemapper)
 add_subdirectory(IAnalogSensorToIWear)
 add_subdirectory(IFrameTransformToIWear)
+add_subdirectory(FakeIWear)
+add_subdirectory(IWearObserverRemapper)
 
 if(ENABLE_Paexo)
     add_subdirectory(Paexo)

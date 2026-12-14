@@ -29,6 +29,8 @@ add_library(${PROJECT_NAME} INTERFACE)
 add_library(IWear::IWear ALIAS IWear)
 target_sources(${PROJECT_NAME} INTERFACE ${IWEAR_HEADERS})
 
+target_compile_features(${PROJECT_NAME} INTERFACE cxx_std_17)
+
 target_include_directories(${PROJECT_NAME} INTERFACE
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
@@ -51,6 +53,10 @@ install(
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/Wearable/IWear)
 install(
     FILES include/Wearable/IWear/Utils.h
+          include/Wearable/IWear/WearableFrame.h
+          include/Wearable/IWear/WearableFrameUtils.h
+          include/Wearable/IWear/IWearObserver.h
+          include/Wearable/IWear/IWearObservable.h
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/Wearable/IWear)
 install(
     DIRECTORY include/Wearable/IWear/Sensors

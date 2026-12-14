@@ -16,6 +16,28 @@ namespace wearable {
     }
 } // namespace wearable
 
+/**
+ * @brief Network wrapper server that publishes the data of the attached wearable device as
+ * trintrin::msgs::WearableData messages.
+ *
+ * Parameters:
+ * | Name                    | Type   | Default  | Description                                       |
+ * |-------------------------|--------|----------|---------------------------------------------------|
+ * | dataPortName            | string | -        | Name of the output port                           |
+ * | period                  | double | 0.01     | Publishing period in polling mode, in seconds     |
+ * | inputMode               | string | auto     | auto, observer or polling (see below)             |
+ * | producerName            | string | ""       | Producer name in observer mode, if the device     |
+ * |                         |        |          | does not implement IWear                          |
+ * | deliveryMode            | string | blocking | Observer mode: blocking or non_blocking           |
+ * | deliveryQueueSize       | int    | 1        | Observer mode: frames queued in non_blocking      |
+ * | deliveryStopGracePeriod | double | 0.0      | Observer mode: time to publish pending frames     |
+ *
+ * Input modes:
+ * - polling: IWear and IPreciselyTimed are read every period, as in the previous versions.
+ * - observer: every frame of IWearObservable is published as soon as it is produced, with its
+ *   timestamp and sequence number in the envelope; period is not used.
+ * - auto: observer if the device implements IWearObservable, polling otherwise.
+ */
 class wearable::wrappers::IWearWrapper
     : public yarp::dev::DeviceDriver
     , public yarp::dev::IWrapper
