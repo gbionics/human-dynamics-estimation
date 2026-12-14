@@ -3,7 +3,7 @@
 
 include(AddComponent)
 
-find_package(YARP 3.2 REQUIRED)
+find_package(YARP REQUIRED)
 
 add_component(NAME wearable_yarp_utils
               INSTALLATION_FOLDER yarp_utils
