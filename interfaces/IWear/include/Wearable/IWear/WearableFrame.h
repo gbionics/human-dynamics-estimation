@@ -54,7 +54,10 @@ namespace wearable {
     };
 
     /**
-     * @brief One vector per sensor type, with Element<T> the content of each sensor of type T.
+     * @brief Layout shared by all per-sensor containers: one vector per sensor type.
+     *
+     * Element<T> is what is stored for each sensor with value type T,
+     * e.g. SensorInfo and SensorSample.
      */
     template <template <typename> class Element>
     struct SensorLists
