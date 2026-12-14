@@ -44,7 +44,8 @@ public:
     hde::yarp_utils::WearableMessageDecoder decoder;
     std::size_t localSequenceNumber = 0;
 
-    WearableFrameDispatcher dispatcher;
+    // Configured in open()
+    WearableFrameDispatcher dispatcher{hde::event_utils::DeliveryConfig::makeBlocking()};
 
     void onRead(trintrin::msgs::WearableData& message) override
     {
@@ -91,7 +92,7 @@ bool IWear_observer_nwc_yarp::open(yarp::os::Searchable& config)
     m_pImpl->startupTimeout = config.check("startupTimeout", yarp::os::Value(10.0)).asFloat64();
     m_pImpl->autoReconnect = config.check("autoReconnect", yarp::os::Value(true)).asBool();
 
-    hde::event_utils::DeliveryConfig deliveryConfig;
+    auto deliveryConfig = hde::event_utils::DeliveryConfig::makeBlocking();
     if (!hde::yarp_utils::parseDeliveryConfig(config, deliveryConfig, LogPrefix)
         || !m_pImpl->dispatcher.configure(deliveryConfig)) {
         yError() << LogPrefix << "Failed to configure the delivery";

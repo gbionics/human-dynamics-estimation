@@ -46,11 +46,35 @@ namespace hde::event_utils {
      */
     struct DeliveryConfig
     {
-        DeliveryMode mode = DeliveryMode::Blocking;
+        /// Stop grace period that discards pending events when stop() is called.
+        static constexpr std::chrono::milliseconds NoStopGracePeriod{0};
+
+        DeliveryMode mode;
         /// Maximum number of pending events in NonBlocking mode; the oldest is dropped when full.
-        std::size_t queueSize = 1;
+        std::size_t queueSize;
         /// Time allowed to deliver pending events when stop() is called; zero discards them.
-        std::chrono::milliseconds stopGracePeriod{0};
+        std::chrono::milliseconds stopGracePeriod;
+
+        explicit DeliveryConfig(DeliveryMode mode,
+                                std::size_t queueSize,
+                                std::chrono::milliseconds stopGracePeriod)
+            : mode(mode)
+            , queueSize(queueSize)
+            , stopGracePeriod(stopGracePeriod)
+        {}
+
+        /// Callbacks run on the dispatching thread; queue size and grace period are unused.
+        static DeliveryConfig makeBlocking()
+        {
+            return DeliveryConfig(DeliveryMode::Blocking, 1, NoStopGracePeriod);
+        }
+
+        /// Callbacks run on a dedicated thread, with a bounded queue of pending events.
+        static DeliveryConfig makeNonBlocking(std::size_t queueSize,
+                                              std::chrono::milliseconds stopGracePeriod)
+        {
+            return DeliveryConfig(DeliveryMode::NonBlocking, queueSize, stopGracePeriod);
+        }
     };
 
     template <typename Event>
@@ -207,7 +231,7 @@ template <typename Observer, typename Event, void (Observer::*Callback)(const Ev
 class hde::event_utils::EventDispatcher
 {
 public:
-    explicit EventDispatcher(DeliveryConfig config = {})
+    explicit EventDispatcher(DeliveryConfig config)
         : m_config(config)
     {}
 
@@ -346,7 +370,7 @@ template <typename Event>
 class hde::event_utils::EventConsumer
 {
 public:
-    EventConsumer(std::function<void(const Event&)> callback, DeliveryConfig config = {})
+    EventConsumer(std::function<void(const Event&)> callback, DeliveryConfig config)
         : m_worker(std::move(callback), config)
     {}
 

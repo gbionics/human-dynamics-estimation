@@ -76,11 +76,6 @@ namespace {
 
     using Dispatcher = EventDispatcher<Observer, int, &Observer::onEvent>;
 
-    DeliveryConfig nonBlocking(std::size_t queueSize, std::chrono::milliseconds grace = 0ms)
-    {
-        return {DeliveryMode::NonBlocking, queueSize, grace};
-    }
-
 } // namespace
 
 TEST_CASE("Blocking worker runs the callback on the calling thread")
@@ -88,7 +83,7 @@ TEST_CASE("Blocking worker runs the callback on the calling thread")
     const auto caller = std::this_thread::get_id();
     std::thread::id callbackThread;
     EventWorker<int> worker([&](const int&) { callbackThread = std::this_thread::get_id(); },
-                            DeliveryConfig{});
+                            DeliveryConfig::makeBlocking());
 
     worker.push(1);
 
@@ -105,7 +100,7 @@ TEST_CASE("Non-blocking worker delivers events in order on another thread")
             otherThread = otherThread && std::this_thread::get_id() != caller;
             recorder.record(e);
         },
-        nonBlocking(10));
+        DeliveryConfig::makeNonBlocking(10, DeliveryConfig::NoStopGracePeriod));
 
     for (int i = 0; i < 5; ++i) {
         worker.push(i);
@@ -127,7 +122,7 @@ TEST_CASE("Non-blocking worker drops the oldest event when the queue is full")
             }
             recorder.record(e);
         },
-        nonBlocking(2));
+        DeliveryConfig::makeNonBlocking(2, DeliveryConfig::NoStopGracePeriod));
 
     worker.push(0);
     REQUIRE(waitFor([&] { return gate.entered(); }));
@@ -151,7 +146,7 @@ TEST_CASE("Stop without grace period discards the pending events")
             }
             recorder.record(e);
         },
-        nonBlocking(10));
+        DeliveryConfig::makeNonBlocking(10, DeliveryConfig::NoStopGracePeriod));
 
     worker.push(0);
     REQUIRE(waitFor([&] { return gate.entered(); }));
@@ -175,7 +170,7 @@ TEST_CASE("Stop with grace period delivers the pending events")
             std::this_thread::sleep_for(5ms);
             recorder.record(e);
         },
-        nonBlocking(10, 1000ms));
+        DeliveryConfig::makeNonBlocking(10, 1000ms));
 
     for (int i = 0; i < 5; ++i) {
         worker.push(i);
@@ -193,7 +188,7 @@ TEST_CASE("Grace period bounds the time spent delivering on stop")
             std::this_thread::sleep_for(50ms);
             ++delivered;
         },
-        nonBlocking(100, 100ms));
+        DeliveryConfig::makeNonBlocking(100, 100ms));
 
     for (int i = 0; i < 100; ++i) {
         worker.push(i);
@@ -210,7 +205,8 @@ TEST_CASE("Stopped worker ignores new events")
 {
     for (const auto mode : {DeliveryMode::Blocking, DeliveryMode::NonBlocking}) {
         Recorder recorder;
-        EventWorker<int> worker([&](const int& e) { recorder.record(e); }, {mode, 10, 0ms});
+        EventWorker<int> worker([&](const int& e) { recorder.record(e); },
+                                DeliveryConfig(mode, 10, DeliveryConfig::NoStopGracePeriod));
         worker.stop();
         worker.push(1);
         std::this_thread::sleep_for(20ms);
@@ -220,7 +216,7 @@ TEST_CASE("Stopped worker ignores new events")
 
 TEST_CASE("Dispatcher reports the registration results")
 {
-    Dispatcher dispatcher;
+    Dispatcher dispatcher(DeliveryConfig::makeBlocking());
     Observer observer;
 
     REQUIRE(dispatcher.add(observer) == RegistrationResult::Registered);
@@ -234,7 +230,9 @@ TEST_CASE("Dispatcher reports the registration results")
 
 TEST_CASE("Dispatcher delivers to every observer, in both modes")
 {
-    for (const auto& config : {DeliveryConfig{}, nonBlocking(10)}) {
+    for (const auto& config :
+         {DeliveryConfig::makeBlocking(),
+          DeliveryConfig::makeNonBlocking(10, DeliveryConfig::NoStopGracePeriod)}) {
         // Observers outlive the dispatcher, which stops their workers on destruction
         Observer a;
         Observer b;
@@ -254,11 +252,12 @@ TEST_CASE("Dispatcher delivers to every observer, in both modes")
 
 TEST_CASE("Dispatcher configuration is accepted only without observers")
 {
-    Dispatcher dispatcher;
+    Dispatcher dispatcher(DeliveryConfig::makeBlocking());
     Observer observer;
-    REQUIRE(dispatcher.configure(nonBlocking(3)));
+    REQUIRE(dispatcher.configure(
+        DeliveryConfig::makeNonBlocking(3, DeliveryConfig::NoStopGracePeriod)));
     dispatcher.add(observer);
-    REQUIRE_FALSE(dispatcher.configure(DeliveryConfig{}));
+    REQUIRE_FALSE(dispatcher.configure(DeliveryConfig::makeBlocking()));
 }
 
 TEST_CASE("Remove waits for the running callback and no callback follows")
@@ -274,7 +273,8 @@ TEST_CASE("Remove waits for the running callback and no callback follows")
         }
     };
     SlowObserver observer;
-    EventDispatcher<SlowObserver, int, &SlowObserver::onEvent> dispatcher(nonBlocking(10));
+    EventDispatcher<SlowObserver, int, &SlowObserver::onEvent> dispatcher(
+        DeliveryConfig::makeNonBlocking(10, DeliveryConfig::NoStopGracePeriod));
     dispatcher.add(observer);
 
     dispatcher.dispatch(1);
@@ -299,7 +299,8 @@ TEST_CASE("A slow observer does not block the dispatching thread in non-blocking
         void onEvent(const int&) { gate.wait(); }
     };
     SlowObserver observer;
-    EventDispatcher<SlowObserver, int, &SlowObserver::onEvent> dispatcher(nonBlocking(1));
+    EventDispatcher<SlowObserver, int, &SlowObserver::onEvent> dispatcher(
+        DeliveryConfig::makeNonBlocking(1, DeliveryConfig::NoStopGracePeriod));
     dispatcher.add(observer);
 
     const auto start = std::chrono::steady_clock::now();
@@ -316,7 +317,8 @@ TEST_CASE("Consumer registers on start and unregisters on stop")
 {
     Recorder recorder;
     bool registered = false;
-    EventConsumer<int> consumer([&](const int& e) { recorder.record(e); });
+    EventConsumer<int> consumer([&](const int& e) { recorder.record(e); },
+                                DeliveryConfig::makeBlocking());
 
     REQUIRE(consumer.start([&] { return registered = true; }, [&] { registered = false; }));
     REQUIRE(registered);
@@ -333,6 +335,6 @@ TEST_CASE("Consumer registers on start and unregisters on stop")
 
 TEST_CASE("Consumer fails to start if the registration fails")
 {
-    EventConsumer<int> consumer([](const int&) {});
+    EventConsumer<int> consumer([](const int&) {}, DeliveryConfig::makeBlocking());
     REQUIRE_FALSE(consumer.start([] { return false; }, [] {}));
 }

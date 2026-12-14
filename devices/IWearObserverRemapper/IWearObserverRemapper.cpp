@@ -45,7 +45,8 @@ public:
     yarp::os::Stamp lastStamp;
     bool attached = false;
 
-    WearableFrameDispatcher dispatcher;
+    // Configured in open()
+    WearableFrameDispatcher dispatcher{hde::event_utils::DeliveryConfig::makeBlocking()};
 
     void stopInputs()
     {
@@ -78,7 +79,7 @@ bool IWearObserverRemapper::open(yarp::os::Searchable& config)
     m_pImpl->startupTimeout = config.check("startupTimeout", yarp::os::Value(10.0)).asFloat64();
     m_pImpl->pollingPeriod = config.check("pollingPeriod", yarp::os::Value(0.01)).asFloat64();
 
-    hde::event_utils::DeliveryConfig deliveryConfig;
+    auto deliveryConfig = hde::event_utils::DeliveryConfig::makeBlocking();
     if (!hde::yarp_utils::parseDeliveryConfig(config, deliveryConfig, LogPrefix)
         || !m_pImpl->dispatcher.configure(deliveryConfig)) {
         yError() << LogPrefix << "Failed to configure the delivery";
@@ -119,7 +120,9 @@ bool IWearObserverRemapper::attachAll(const yarp::dev::PolyDriverList& driverLis
         }
         else if (poly->view(iWear) && iWear) {
             auto adapter = std::make_unique<IWearObservableAdapter>(
-                *iWear, [] { return yarp::os::Time::now(); });
+                *iWear,
+                [] { return yarp::os::Time::now(); },
+                hde::event_utils::DeliveryConfig::makeBlocking());
             const auto result =
                 adapter->start(std::chrono::duration<double>(m_pImpl->startupTimeout));
             if (result != IWearObservableAdapter::StartResult::Started) {
@@ -167,8 +170,8 @@ bool IWearObserverRemapper::attachAll(const yarp::dev::PolyDriverList& driverLis
 
     // Observe the inputs
     for (std::size_t k = 0; k < inputs.size(); ++k) {
-        auto consumer =
-            std::make_unique<WearableFrameConsumer>([this, k](const WearableFrame& frame) {
+        auto consumer = std::make_unique<WearableFrameConsumer>(
+            [this, k](const WearableFrame& frame) {
                 std::lock_guard<std::mutex> lock(m_pImpl->mutex);
                 if (!m_pImpl->merger.update(k, frame)) {
                     yWarningThrottle(5.0) << LogPrefix << "Frame of" << m_pImpl->inputNames[k]
@@ -185,7 +188,8 @@ bool IWearObserverRemapper::attachAll(const yarp::dev::PolyDriverList& driverLis
                     m_pImpl->inputsReceived.notify_all();
                     m_pImpl->dispatcher.dispatch(merged);
                 }
-            });
+            },
+            hde::event_utils::DeliveryConfig::makeBlocking());
         if (consumer->start(*inputs[k]) != RegistrationResult::Registered) {
             yError() << LogPrefix << "Failed to observe" << m_pImpl->inputNames[k];
             m_pImpl->stopInputs();

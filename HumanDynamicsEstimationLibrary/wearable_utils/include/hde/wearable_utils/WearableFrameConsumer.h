@@ -68,7 +68,7 @@ class wearable::WearableFrameConsumer final : public wearable::IWearObserver
 {
 public:
     explicit WearableFrameConsumer(std::function<void(const WearableFrame&)> callback,
-                                   hde::event_utils::DeliveryConfig config = {})
+                                   hde::event_utils::DeliveryConfig config)
         : m_consumer(std::move(callback), config)
     {}
 

@@ -147,7 +147,8 @@ public:
     SensorLists<SensorSchedule> schedules;
     WearableFrame frame;
     std::size_t sequenceNumber = 0;
-    WearableFrameDispatcher dispatcher;
+    // Configured in open()
+    WearableFrameDispatcher dispatcher{hde::event_utils::DeliveryConfig::makeBlocking()};
 
     std::mutex stampMutex;
     yarp::os::Stamp lastStamp;
@@ -218,8 +219,8 @@ bool FakeIWear::open(yarp::os::Searchable& config)
         return false;
     }
 
-    hde::event_utils::DeliveryConfig deliveryConfig;
-    deliveryConfig.mode = hde::event_utils::DeliveryMode::NonBlocking;
+    auto deliveryConfig = hde::event_utils::DeliveryConfig::makeNonBlocking(
+        1, hde::event_utils::DeliveryConfig::NoStopGracePeriod);
     if (!hde::yarp_utils::parseDeliveryConfig(config, deliveryConfig, LogPrefix)
         || !m_pImpl->dispatcher.configure(deliveryConfig)) {
         yError() << LogPrefix << "Failed to configure the delivery";

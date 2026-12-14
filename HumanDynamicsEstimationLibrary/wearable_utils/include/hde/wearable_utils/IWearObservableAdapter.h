@@ -43,7 +43,7 @@ public:
      */
     IWearObservableAdapter(const IWear& iWear,
                            std::function<double()> clock,
-                           hde::event_utils::DeliveryConfig config = {});
+                           hde::event_utils::DeliveryConfig config);
     ~IWearObservableAdapter() override;
 
     IWearObservableAdapter(const IWearObservableAdapter&) = delete;

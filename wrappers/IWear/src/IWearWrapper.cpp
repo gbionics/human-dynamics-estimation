@@ -39,7 +39,7 @@ public:
     InputMode inputMode = InputMode::Auto;
     bool periodConfigured = false;
     std::string producerName;
-    hde::event_utils::DeliveryConfig deliveryConfig;
+    hde::event_utils::DeliveryConfig deliveryConfig = hde::event_utils::DeliveryConfig::makeBlocking();
 
     // Observer mode
     std::unique_ptr<hde::yarp_utils::WearableMessageEncoder> encoder;

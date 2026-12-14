@@ -43,7 +43,8 @@ public:
     robometry::BufferConfig bufferConfig;
     robometry::BufferManager bufferManager;
     bool saveBufferManagerConfiguration = false;
-    hde::event_utils::DeliveryConfig deliveryConfig;
+    hde::event_utils::DeliveryConfig deliveryConfig =
+        hde::event_utils::DeliveryConfig::makeNonBlocking(100, std::chrono::seconds(2));
 
     const WearableMetadata* metadata = nullptr;
     std::unique_ptr<WearableFrameConsumer> consumer;
@@ -104,9 +105,6 @@ bool IWearLoggerObserver::Impl::loadSettings(const yarp::os::Searchable& config)
     saveBufferManagerConfiguration =
         config.check("saveBufferManagerConfiguration", yarp::os::Value(false)).asBool();
 
-    deliveryConfig.mode = hde::event_utils::DeliveryMode::NonBlocking;
-    deliveryConfig.queueSize = 100;
-    deliveryConfig.stopGracePeriod = std::chrono::seconds(2);
     return hde::yarp_utils::parseDeliveryConfig(config, deliveryConfig, LogPrefix);
 }
 

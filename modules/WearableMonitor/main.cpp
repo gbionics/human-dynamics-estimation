@@ -175,7 +175,8 @@ int main(int argc, char* argv[])
 
     Statistics statistics;
     wearable::WearableFrameConsumer consumer(
-        [&statistics](const wearable::WearableFrame& frame) { statistics.update(frame); });
+        [&statistics](const wearable::WearableFrame& frame) { statistics.update(frame); },
+        hde::event_utils::DeliveryConfig::makeBlocking());
     if (consumer.start(*observable) != wearable::RegistrationResult::Registered) {
         yError() << "Failed to register to the client";
         return EXIT_FAILURE;

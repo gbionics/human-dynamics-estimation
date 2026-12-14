@@ -61,7 +61,9 @@ private:
     bool m_hasFrame = false;
     bool m_isNew = false;
     // Last member, so that it unregisters before the other members are destroyed
-    WearableFrameConsumer m_consumer{[this](const WearableFrame& frame) { store(frame); }};
+    // Blocking: storing the frame is cheap, and a queue would only delay the latest one
+    WearableFrameConsumer m_consumer{[this](const WearableFrame& frame) { store(frame); },
+                                     hde::event_utils::DeliveryConfig::makeBlocking()};
 };
 
 #endif // HDE_WEARABLE_UTILS_LATESTWEARABLEFRAME_H
