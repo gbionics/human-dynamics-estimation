@@ -551,10 +551,12 @@ int main(int argc, char* argv[])
         yInfo() << LogPrefix << "Default base link of the visualized model is changed to " << iHumanState->getBaseName();
     }
     yInfo() << LogPrefix << "Human State Interface providing data from [ " << iHumanState->getJointNames().size() << " ] joints";
+    std::unordered_map<std::string, std::size_t> jointDOFOffsets;
     
     for (auto jointName : iHumanState->getJointNames())
     {
-        if (model.getJointIndex(jointName) == iDynTree::JOINT_INVALID_INDEX)
+        iDynTree::JointIndex jointIndex = model.getJointIndex(jointName);
+        if (jointIndex == iDynTree::JOINT_INVALID_INDEX)
         {
             if (!ignoreMissingLinks)
             {
@@ -564,6 +566,11 @@ int main(int argc, char* argv[])
             }
             yWarning() << LogPrefix << "joint [ " << jointName << " ] not found in the visualized model, "
                        << "the joint will be ignored.";
+        }
+        else
+        {
+            jointDOFOffsets[jointName] =
+                model.getJoint(jointIndex)->getDOFsOffset();
         }
     }
 
@@ -858,14 +865,11 @@ int main(int argc, char* argv[])
 
         for (size_t iHumanInterfaceIdx = 0; iHumanInterfaceIdx < jointNames.size(); iHumanInterfaceIdx++)
         {
-            std::string jointName = jointNames.at(iHumanInterfaceIdx);
-            double jointVal = jointPositionsInterface.at(iHumanInterfaceIdx);
-
-            iDynTree::JointIndex jointIndex = viz.modelViz("human").model().getJointIndex(jointName);
-            if (jointIndex != iDynTree::JOINT_INVALID_INDEX)
-            {
-                joints.setVal(jointIndex, jointVal);
-            }
+            const std::string& jointName = jointNames.at(iHumanInterfaceIdx);
+            const double jointVal = jointPositionsInterface.at(iHumanInterfaceIdx);
+            const auto jointOffset = jointDOFOffsets.find(jointName);
+            if (jointOffset != jointDOFOffsets.end())
+                joints.setVal(jointOffset->second, jointVal);
         }
 
         viz.modelViz("human").setPositions(wHb, joints);
