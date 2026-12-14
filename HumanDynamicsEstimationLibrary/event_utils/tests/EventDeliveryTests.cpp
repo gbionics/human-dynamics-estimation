@@ -235,9 +235,10 @@ TEST_CASE("Dispatcher reports the registration results")
 TEST_CASE("Dispatcher delivers to every observer, in both modes")
 {
     for (const auto& config : {DeliveryConfig{}, nonBlocking(10)}) {
-        Dispatcher dispatcher(config);
+        // Observers outlive the dispatcher, which stops their workers on destruction
         Observer a;
         Observer b;
+        Dispatcher dispatcher(config);
         dispatcher.add(a);
         dispatcher.add(b);
 
@@ -272,8 +273,8 @@ TEST_CASE("Remove waits for the running callback and no callback follows")
             gate.wait();
         }
     };
-    EventDispatcher<SlowObserver, int, &SlowObserver::onEvent> dispatcher(nonBlocking(10));
     SlowObserver observer;
+    EventDispatcher<SlowObserver, int, &SlowObserver::onEvent> dispatcher(nonBlocking(10));
     dispatcher.add(observer);
 
     dispatcher.dispatch(1);
@@ -297,8 +298,8 @@ TEST_CASE("A slow observer does not block the dispatching thread in non-blocking
         Gate gate;
         void onEvent(const int&) { gate.wait(); }
     };
-    EventDispatcher<SlowObserver, int, &SlowObserver::onEvent> dispatcher(nonBlocking(1));
     SlowObserver observer;
+    EventDispatcher<SlowObserver, int, &SlowObserver::onEvent> dispatcher(nonBlocking(1));
     dispatcher.add(observer);
 
     const auto start = std::chrono::steady_clock::now();
@@ -308,6 +309,7 @@ TEST_CASE("A slow observer does not block the dispatching thread in non-blocking
     REQUIRE(std::chrono::steady_clock::now() - start < 500ms);
 
     observer.gate.release();
+    dispatcher.remove(observer);
 }
 
 TEST_CASE("Consumer registers on start and unregisters on stop")
