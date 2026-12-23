@@ -5,6 +5,7 @@
 #include "WrenchFrameTransformers.h"
 
 #include <hde/interfaces/IHumanState.h>
+#include <hde/private_utils/FileUtils.hpp>
 
 #include <Wearable/IWear/IWear.h>
 
@@ -475,7 +476,7 @@ bool HumanWrenchProvider::open(yarp::os::Searchable& config)
 
     const std::string humanURDFFileName = config.find("human_urdf").asString();
     auto& human_rf = yarp::os::ResourceFinder::getResourceFinderSingleton();
-    std::string humanURDFFilePath = human_rf.findFile(humanURDFFileName);
+    std::string humanURDFFilePath = hde::private_utils::files::findFile(human_rf, humanURDFFileName);
     if (humanURDFFilePath.empty()) {
         yError() << LogPrefix << "Failed to find file" << config.find("human_urdf").asString();
         return false;
@@ -543,7 +544,7 @@ bool HumanWrenchProvider::open(yarp::os::Searchable& config)
 
         const std::string robotURDFFileName = config.find("robot_urdf").asString();
         auto& robot_rf = yarp::os::ResourceFinder::getResourceFinderSingleton();
-        std::string robotURDFFilePath = robot_rf.findFile(robotURDFFileName);
+        std::string robotURDFFilePath = hde::private_utils::files::findFile(robot_rf, robotURDFFileName);
         if (robotURDFFilePath.empty()) {
             yError() << LogPrefix << "Failed to find file" << config.find("robot_urdf").asString();
             return false;

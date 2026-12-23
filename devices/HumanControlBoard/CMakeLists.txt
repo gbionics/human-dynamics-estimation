@@ -27,6 +27,7 @@ target_link_libraries(HumanControlBoard PUBLIC
     YARP::YARP_init
     iDynTree::idyntree-model
     iDynTree::idyntree-estimation)
+target_link_libraries(HumanControlBoard PRIVATE hde_private_utils)
 
 yarp_install(
     TARGETS HumanControlBoard

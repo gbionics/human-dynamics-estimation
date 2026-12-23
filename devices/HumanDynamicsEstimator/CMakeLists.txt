@@ -29,7 +29,9 @@ target_link_libraries(HumanDynamicsEstimator PUBLIC
     iDynTree::idyntree-core
     iDynTree::idyntree-model
     iDynTree::idyntree-estimation)
-target_link_libraries(HumanDynamicsEstimator PRIVATE Eigen3::Eigen)
+target_link_libraries(HumanDynamicsEstimator PRIVATE
+    Eigen3::Eigen
+    hde_private_utils)
 
 if(MSVC)
   target_compile_options(HumanDynamicsEstimator PRIVATE /bigobj)

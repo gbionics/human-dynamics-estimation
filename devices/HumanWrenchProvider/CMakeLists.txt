@@ -32,7 +32,9 @@ target_link_libraries(HumanWrenchProvider PUBLIC
     iDynTree::idyntree-model
     iDynTree::idyntree-estimation
     iDynTree::idyntree-high-level)
-target_link_libraries(HumanWrenchProvider PRIVATE Eigen3::Eigen)
+target_link_libraries(HumanWrenchProvider PRIVATE
+    Eigen3::Eigen
+    hde_private_utils)
 
 yarp_install(
     TARGETS HumanWrenchProvider

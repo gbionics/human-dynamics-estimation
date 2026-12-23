@@ -5,6 +5,7 @@
 
 #include <hde/interfaces/IHumanState.h>
 #include <hde/interfaces/IHumanWrench.h>
+#include <hde/private_utils/FileUtils.hpp>
 
 #include <Eigen/SparseCholesky>
 #include <Eigen/SparseCore>
@@ -881,7 +882,7 @@ bool HumanDynamicsEstimator::open(yarp::os::Searchable& config)
 
     // Find the URDF file
     auto& rf = yarp::os::ResourceFinder::getResourceFinderSingleton();
-    std::string urdfFilePath = rf.findFile(urdfFileName);
+    std::string urdfFilePath = hde::private_utils::files::findFile(rf, urdfFileName);
     if (urdfFilePath.empty()) {
         yError() << LogPrefix << "Failed to find file" << config.find("urdf").asString();
         return false;

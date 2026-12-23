@@ -5,4 +5,5 @@
 include(AddComponent)
 
 add_subdirectory(algorithms)
+add_subdirectory(private_utils)
 add_subdirectory(utils)

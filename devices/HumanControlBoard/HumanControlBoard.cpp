@@ -4,6 +4,7 @@
 #include "HumanControlBoard.h"
 #include <hde/interfaces/IHumanState.h>
 #include <hde/interfaces/IHumanDynamics.h>
+#include <hde/private_utils/FileUtils.hpp>
 
 #include <mutex>
 #include <cmath>
@@ -112,7 +113,7 @@ bool HumanControlBoard::open(yarp::os::Searchable& config)
     }
 
     auto& rf = yarp::os::ResourceFinder::getResourceFinderSingleton();
-    std::string urdfFilePath = rf.findFile(urdfFileName);
+    std::string urdfFilePath = hde::private_utils::files::findFile(rf, urdfFileName);
     if (urdfFilePath.empty()) {
         yError() << LogPrefix << "Failed to find file" << config.find("urdf").asString();
         return false;

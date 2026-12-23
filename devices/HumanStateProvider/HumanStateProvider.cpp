@@ -6,6 +6,7 @@
 
 #include <hde/algorithms/DynamicalInverseKinematics.hpp>
 #include <hde/algorithms/InverseVelocityKinematics.hpp>
+#include <hde/private_utils/FileUtils.hpp>
 #include <hde/utils/iDynTreeUtils.hpp>
 
 #include <Wearable/IWear/IWear.h>
@@ -1047,7 +1048,7 @@ bool HumanStateProvider::open(yarp::os::Searchable& config)
     // ==========================
 
     auto& rf = yarp::os::ResourceFinder::getResourceFinderSingleton();
-    std::string urdfFilePath = rf.findFile(urdfFileName);
+    std::string urdfFilePath = hde::private_utils::files::findFile(rf, urdfFileName);
     if (urdfFilePath.empty()) {
         yError() << LogPrefix << "Failed to find file" << config.find("urdf").asString();
         return false;

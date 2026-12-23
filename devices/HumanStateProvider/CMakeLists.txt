@@ -36,7 +36,9 @@ target_link_libraries(HumanStateProvider PUBLIC
     HumanDynamicsEstimation::algorithms
     )
 
-target_link_libraries(HumanStateProvider PRIVATE Eigen3::Eigen)
+target_link_libraries(HumanStateProvider PRIVATE
+    Eigen3::Eigen
+    hde_private_utils)
 
 
 if(MSVC)

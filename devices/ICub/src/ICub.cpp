@@ -3,6 +3,8 @@
 
 #include "ICub.h"
 
+#include <hde/private_utils/FileUtils.hpp>
+
 #include <yarp/os/BufferedPort.h>
 #include <yarp/os/LogStream.h>
 #include <yarp/os/Network.h>
@@ -675,7 +677,7 @@ bool ICub::open(yarp::os::Searchable& config)
     const std::string urdfFileName = config.find("urdf").asString();
 
     auto& rf = yarp::os::ResourceFinder::getResourceFinderSingleton();
-    std::string urdfFilePath = rf.findFile(urdfFileName);
+    std::string urdfFilePath = hde::private_utils::files::findFile(rf, urdfFileName);
     if (urdfFilePath.empty()) {
         yError() << LogPrefix << "Failed to find file" << config.find("urdf").asString();
         return false;
