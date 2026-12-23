@@ -22,6 +22,7 @@ target_link_libraries(ICub
         YARP::YARP_dev
         YARP::YARP_init
     PRIVATE
+        hde_private_utils
         iDynTree::idyntree-model
         iDynTree::idyntree-high-level)
 

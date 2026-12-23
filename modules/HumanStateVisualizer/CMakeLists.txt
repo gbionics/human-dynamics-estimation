@@ -35,6 +35,7 @@ target_link_libraries(${EXE_TARGET_NAME} LINK_PUBLIC
   YARP::YARP_dev
   YARP::YARP_init
   OsqpEigen::OsqpEigen
+  hde_private_utils
   iDynTree::idyntree-core
   iDynTree::idyntree-modelio
   iDynTree::idyntree-visualization

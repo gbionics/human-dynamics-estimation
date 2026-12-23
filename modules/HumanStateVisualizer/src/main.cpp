@@ -5,6 +5,7 @@
 #include <hde/interfaces/IHumanWrench.h>
 #include <hde/interfaces/IWearableTargets.h>
 #include <hde/interfaces/IHumanDynamics.h>
+#include <hde/private_utils/FileUtils.hpp>
 
 #include <yarp/os/Network.h>
 #include <yarp/os/LogStream.h>
@@ -459,7 +460,7 @@ int main(int argc, char* argv[])
 
 
     // load model
-    std::string urdfFilePath = rf.findFile(urdfFile);
+    std::string urdfFilePath = hde::private_utils::files::findFile(rf, urdfFile);
     if (urdfFilePath.empty()) {
         yError() << LogPrefix << "Failed to find file" << urdfFile;
         return EXIT_FAILURE;
